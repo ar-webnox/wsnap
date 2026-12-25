@@ -361,3 +361,168 @@ test("Settings dialog overlay also covers the whole viewport and closes with Esc
   await u.page.waitForTimeout(450); await u.page.screenshot({ path: `${SHOTS}/settings-dialog-390.png` });
   await u.page.keyboard.press("Escape"); await dlg.waitFor({ state: "detached" }); await u.ctx.close();
 });
+
+// ───────────────────────────── Capture profiles ─────────────────────────────
+const prof = (u) => {
+  const { page } = u;
+  const trigger = page.getByRole("button", { name: /^Capture profile:/ }), dlg = page.getByRole("dialog", { name: "Capture profiles" });
+  const open = async () => { if (!(await dlg.count())) await trigger.click(); await dlg.waitFor(); };
+  const close = async () => { if (await dlg.count()) await trigger.click(); };
+  const row = (n) => dlg.locator(`li[data-profile="${n}"]`);
+  return {
+    trigger, dlg, open, close, row,
+    save: async (n) => { await open(); await dlg.getByLabel("Profile name", { exact: true }).fill(n); await dlg.getByRole("button", { name: "Save new" }).click(); },
+    apply: async (n) => { await open(); await row(n).locator("button").first().click(); },
+    names: async () => { await open(); return dlg.locator("li[data-profile]").evaluateAll((l) => l.map((e) => e.dataset.profile)); },
+    label: () => trigger.getAttribute("aria-label"),
+  };
+};
+const WANT = { mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: false, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
+async function configureEverything(u) {
+  const { page } = u;
+  // These two only apply to (and are only enabled in) Full page mode, so set them before switching to Viewport.
+  await u.adv(); await page.locator("label", { hasText: "Sticky & fixed" }).locator("select").selectOption("hide");
+  await page.getByRole("switch", { name: /Load lazy content/ }).click();
+  await u.radio("Viewport").click(); await u.radio("Custom").click();
+  await page.getByLabel("Width").fill("3840"); await page.getByLabel("Height").fill("2160");
+  await u.chip("mobile").click(); await u.radio("WebP").click(); await page.locator("label", { hasText: "Quality" }).locator("input").fill("77");
+  await u.adv(); await u.radio("2×").click(); await u.zoom(125); await u.radio("Dark").click();
+  await page.getByPlaceholder("Default for the selected device").fill("UA/1");
+  await page.locator("label", { hasText: "Page load strategy" }).locator("select").selectOption("networkidle");
+  await page.locator("label", { hasText: "Wait before capture" }).locator("input").fill("2500");
+  for (const n of [/Hide cookie banners/, /Transparent background/]) await page.getByRole("switch", { name: n }).click();
+}
+const settingsOf = (r) => Object.fromEntries(Object.keys(WANT).map((k) => [k, r[k]]));
+const generate = async (u) => { const n = u.reqs.length; const jobs = Number((await u.label()).match(/\d+/)[0]); await u.gen.click(); await u.page.waitForFunction(() => !document.querySelector('#studio button[type=button]')); await u.done(); await u.page.waitForTimeout(200); assert.equal(u.reqs.length, n + jobs); return u.reqs.slice(n); };
+
+test("profiles: a saved profile restores EVERY setting and is what gets sent to the engine", async () => {
+  const u = await open(), p = prof(u); await u.url("example.com");
+  assert.match(await p.label(), /none selected/);
+  await configureEverything(u); await p.save("4K Website Capture"); await p.close();
+  assert.equal(await p.label(), "Capture profile: 4K Website Capture");
+  assert.match(await u.summary.innerText(), /Profile: 4K Website Capture$/);
+  await u.page.getByRole("button", { name: "Reset" }).click();
+  assert.match(await p.label(), /none selected/); assert.equal(await u.label(), "Generate 1 screenshot");
+  assert.deepEqual((await generate(u)).map((r) => [r.width, r.mode, r.zoom, r.colorScheme]), [[1440, "full", 100, "auto"]], "sensible defaults without a profile");
+  await p.apply("4K Website Capture");
+  assert.equal(await u.page.locator('input[aria-label="Website URL"]').inputValue(), "example.com", "URL is not part of a profile");
+  assert.equal(await u.label(), "Generate 2 screenshots");
+  const [main, extra] = await generate(u);
+  assert.deepEqual(settingsOf(main), WANT);
+  assert.deepEqual([extra.width, extra.height, extra.device, extra.zoom, extra.colorScheme], [393, 852, "mobile", 125, "dark"]);
+  noErrors(u); await u.ctx.close();
+});
+
+test("profiles: apply correctly to both Full Page and Viewport captures, switching back and forth", async () => {
+  const u = await open(), p = prof(u); await u.url("example.com"); await u.adv();
+  await u.page.getByRole("button", { name: /^Full HD/ }).click(); await p.save("Full HD Desktop"); await p.close();
+  await u.radio("Viewport").click(); await u.radio("Mobile").click(); await u.radio("Dark").click(); await p.save("Mobile Preview"); await p.close();
+  for (const [name, expected] of [["Full HD Desktop", ["full", 1920, 1080, "auto"]], ["Mobile Preview", ["viewport", 430, 932, "dark"]], ["Full HD Desktop", ["full", 1920, 1080, "auto"]]]) {
+    await p.apply(name); const [r] = await generate(u); assert.deepEqual([r.mode, r.width, r.height, r.colorScheme], expected, name);
+  }
+  noErrors(u); await u.ctx.close();
+});
+
+test("profiles: persist across refresh and browser restart, with the selection and last-used settings", async () => {
+  const u = await open(), p = prof(u); await configureEverything(u); await p.save("Dark Mode Desktop");
+  await u.page.reload(); await u.page.waitForSelector("#studio");
+  assert.equal(await p.label(), "Capture profile: Dark Mode Desktop");
+  await u.url("example.com"); assert.equal(await u.label(), "Generate 2 screenshots");
+  assert.deepEqual(settingsOf((await generate(u))[0]), WANT, "after refresh");
+  await u.adv(); await u.zoom(80); await u.page.reload(); await u.page.waitForSelector("#studio");
+  assert.match(await p.label(), /\(modified\)/); await u.adv();
+  assert.equal(await u.page.locator("label", { hasText: "Browser zoom" }).locator("select").inputValue(), "80", "last-used settings remembered");
+  const state = await u.ctx.storageState(); await u.ctx.close();
+  const again = await open({ ctxOpts: { storageState: state } }), q = prof(again);
+  assert.deepEqual(await q.names(), ["Dark Mode Desktop"], "after a simulated browser restart");
+  await again.ctx.close();
+});
+
+test("profiles: overwrite warns first; update and revert work; modified state is shown", async () => {
+  const u = await open(), p = prof(u); await u.adv(); await u.zoom(150); await p.save("Work"); await p.close();
+  await u.zoom(75); assert.match(await p.label(), /Work \(modified\)/); assert.match(await u.summary.innerText(), /Profile: Work \(modified\)/);
+  await p.save("work");   // same name, different case
+  const confirm = p.dlg.getByRole("alertdialog"); assert.match(await confirm.innerText(), /already exists. Overwrite/);
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await p.dlg.getByRole("button", { name: "Revert changes" }).click();
+  const zoom = u.page.locator("label", { hasText: "Browser zoom" }).locator("select");
+  assert.equal(await zoom.inputValue(), "150", "cancel kept the stored profile; revert restored it");
+  await u.zoom(75); await p.save("Work"); await confirm.getByRole("button", { name: "Overwrite" }).click(); await p.close();
+  assert.equal(await p.label(), "Capture profile: Work");
+  await u.zoom(110); await p.open(); await p.dlg.getByRole("button", { name: "Update profile" }).click(); await confirm.getByRole("button", { name: "Overwrite" }).click(); await p.close();
+  await u.page.getByRole("button", { name: "Reset" }).click(); await p.apply("Work"); assert.equal(await zoom.inputValue(), "110");
+  assert.deepEqual(await p.names(), ["Work"], "overwriting never creates a second copy");
+  noErrors(u); await u.ctx.close();
+});
+
+test("profiles: rename, duplicate and delete (with confirmation); Escape and outside click close the list", async () => {
+  const u = await open(), p = prof(u); await p.save("A"); await p.save("B");
+  await p.row("A").getByRole("button", { name: "Rename A" }).click();
+  const input = p.dlg.getByLabel("Rename profile"); await input.fill("b"); await input.press("Enter");
+  assert.match(await p.dlg.getByRole("status").innerText(), /already has that name/);
+  await input.fill("Alpha"); await input.press("Enter");
+  await p.row("Alpha").getByRole("button", { name: "Duplicate Alpha" }).click();
+  assert.deepEqual(await p.names(), ["B", "Alpha", "Alpha copy"]);
+  await p.row("B").getByRole("button", { name: "Delete B" }).click();
+  await p.dlg.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click(); assert.equal((await p.names()).length, 3);
+  await p.row("B").getByRole("button", { name: "Delete B" }).click();
+  await p.dlg.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  assert.deepEqual(await p.names(), ["Alpha", "Alpha copy"]);
+  assert.match(await p.label(), /none selected/, "deleting the selected profile clears the selection");
+  await u.page.keyboard.press("Escape"); await p.dlg.waitFor({ state: "detached" });
+  await p.open(); await u.page.locator("h1").click(); await p.dlg.waitFor({ state: "detached" });
+  await u.page.reload(); await u.page.waitForSelector("#studio"); assert.deepEqual(await p.names(), ["Alpha", "Alpha copy"], "edits persisted");
+  noErrors(u); await u.ctx.close();
+});
+
+test("profiles stay separate from Recent captures", async () => {
+  const u = await open(), p = prof(u); await p.save("Keep me"); await p.close();
+  await u.url("example.com"); await generate(u); await u.page.waitForSelector("#recent li");
+  await p.open(); assert.equal(await p.dlg.locator("li[data-profile]").count(), 1); await p.close();
+  u.page.once("dialog", (d) => d.accept()); await u.page.getByRole("button", { name: "Clear all" }).click();
+  await u.page.waitForFunction(() => document.querySelectorAll("#recent li").length === 0);
+  assert.deepEqual(await p.names(), ["Keep me"], "clearing history never touches profiles");
+  noErrors(u); await u.ctx.close();
+});
+
+test("profiles: corrupt or outdated storage never breaks the app; old Presets are migrated", async () => {
+  for (const [seed, expected] of [
+    [{ "wsnap:profiles:v1": "{broken", "wsnap:last": "{broken", "wsnap:last-extras": '"x"', "wsnap:active-profile": '"gone"' }, []],
+    [{ "wsnap:profiles:v1": JSON.stringify({ version: 1, profiles: [{ name: "Old", settings: { zoom: "huge", width: -5 } }, { nope: 1 }] }), "wsnap:last": '{"zoom":"abc","mode":"weird"}' }, ["Old"]],
+    [{ "wsnap:presets": JSON.stringify([{ name: "Legacy HD", s: { width: 1920, height: 1080 } }]) }, ["Legacy HD"]],
+  ]) {
+    const u = await open({ init: `if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(${JSON.stringify(seed)})) localStorage.setItem(k, v); }` }), p = prof(u);
+    assert.deepEqual(await p.names(), expected); await p.close();
+    await u.url("example.com"); const [r] = await generate(u); assert.deepEqual([r.zoom, r.mode], [100, "full"]);
+    noErrors(u); await u.ctx.close();
+  }
+});
+
+test("profiles: export and import round-trip between browsers", async () => {
+  const a = await open(), pa = prof(a); await configureEverything(a); await pa.save("Travel");
+  const [dl] = await Promise.all([a.page.waitForEvent("download"), pa.dlg.getByRole("button", { name: "Export" }).click()]);
+  const file = join(tmpdir(), `wsnap-profiles-${process.pid}.json`); await dl.saveAs(file); await a.ctx.close();
+  const b = await open(), pb = prof(b); await pb.open(); await pb.dlg.getByLabel("Import profiles file").setInputFiles(file);
+  await pb.row("Travel").waitFor(); await pb.apply("Travel"); await b.url("example.com");
+  assert.deepEqual(settingsOf((await generate(b))[0]), WANT);
+  await pb.open(); await pb.dlg.getByLabel("Import profiles file").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from("nope") });
+  await pb.dlg.getByText("isn't a WSNAP profile export").waitFor();
+  noErrors(b); await b.ctx.close(); rmSync(file, { force: true });
+});
+
+for (const [name, viewport] of [["320", { width: 320, height: 640 }], ["375", { width: 375, height: 812 }], ["768", { width: 768, height: 1024 }], ["1440", { width: 1440, height: 900 }]]) {
+  test(`profiles: selector and list fit the screen at ${name}px`, async () => {
+    const u = await open({ viewport, scheme: "dark" }), p = prof(u);
+    await p.save("A very long profile name that must truncate"); await p.save("Dark Mode Desktop");
+    await u.page.waitForTimeout(450);
+    const box = await p.dlg.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= viewport.width, `list inside screen: ${JSON.stringify(box)}`);
+    const sw = await u.page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    assert.ok(sw[0] <= sw[1], `no horizontal overflow: ${sw}`);
+    assert.ok(await p.dlg.evaluate((d) => d.scrollWidth <= d.clientWidth), "no sideways scroll in the list");
+    await p.dlg.scrollIntoViewIfNeeded(); await u.page.screenshot({ path: `${SHOTS}/profiles-${name}.png` });
+    await p.close();
+    assert.ok((await p.trigger.boundingBox()).height >= 40);
+    noErrors(u); await u.ctx.close();
+  });
+}

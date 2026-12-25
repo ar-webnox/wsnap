@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bookmark, Camera, Globe, Layers, Loader2, Monitor, RotateCcw, Smartphone, Tablet, Upload, X } from "lucide-react";
+import { AlertTriangle, Camera, Globe, Layers, Loader2, Monitor, RotateCcw, Smartphone, Tablet, Upload, X } from "lucide-react";
 import { LIMITS, ZOOM_PRESETS, type CaptureOptions, type Device } from "@/lib/types";
 import { EXTRA_SIZES, MAX_URLS, planJobs, sizeKey, type ExtraDevice } from "@/lib/jobs";
 import { PRESETS } from "@/lib/presets";
@@ -10,6 +10,8 @@ import * as store from "@/lib/history";
 import { Field, Group, Seg, Toggle, btnGhost, btnPrimary, inputCls } from "./ui";
 import { Preview, type Result } from "./Preview";
 import History from "./History";
+import { ProfileBar, useProfiles } from "./Profiles";
+import { fingerprint, sanitizeExtras, sanitizeSettings, type Profile } from "@/lib/profiles";
 
 type Settings = CaptureOptions;
 const DEFAULTS: Settings = {
@@ -77,10 +79,10 @@ export default function Studio() {
   const [history, setHistory] = useState<store.Entry[]>([]);
   const [storageNote, setStorageNote] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [saved, setSaved] = useState<Saved[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const profileStore = useProfiles();
   const [recent, setRecent] = useState<Saved[]>([]);
-  const [presetName, setPresetName] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const runningRef = useRef(false);
   const startedAt = useRef(0);
@@ -94,16 +96,21 @@ export default function Studio() {
   useEffect(() => {
     refresh();
     navigator.storage?.persist?.().catch(() => {});
-    const last = lsGet<Settings | null>("wsnap:last", null);
-    if (last) setS({ ...DEFAULTS, ...last, url: "" });
-    setSaved(lsGet("wsnap:presets", [])); setRecent(lsGet("wsnap:recent", []));
+    const last = lsGet<unknown>("wsnap:last", null);
+    if (last) setS({ ...sanitizeSettings(last), url: "" });
+    setExtra(sanitizeExtras(lsGet<unknown>("wsnap:last-extras", [])));
+    setActiveId(lsGet<string | null>("wsnap:active-profile", null));
+    setRecent(lsGet("wsnap:recent", []));
+    setHydrated(true);
   }, [refresh]);
   useEffect(() => {
     const clear = () => store.clearEntries().then(() => { setStorageNote(null); refresh(); });
     addEventListener("wsnap:clear-history", clear);
     return () => removeEventListener("wsnap:clear-history", clear);
   }, [refresh]);
-  useEffect(() => { lsSet("wsnap:last", { ...s, url: "" }); }, [s]);
+  useEffect(() => { if (hydrated) lsSet("wsnap:last", { ...s, url: "" }); }, [s, hydrated]);
+  useEffect(() => { if (hydrated) lsSet("wsnap:last-extras", extra); }, [extra, hydrated]);
+  useEffect(() => { if (hydrated) lsSet("wsnap:active-profile", activeId); }, [activeId, hydrated]);
   useEffect(() => {
     if (status !== "loading") return;
     const t0 = Date.now();
@@ -222,13 +229,12 @@ export default function Studio() {
   const full = s.mode === "full";
   const extraActive = extra.filter((d) => sizeKey({ ...EXTRA_SIZES[d], device: d }) !== primaryKey);
   const changed = [s.scale !== 1, s.zoom !== 100, s.colorScheme !== "auto", s.waitUntil !== "load", s.waitMs !== 1000, !!s.userAgent?.trim(), s.fixed !== "keep", !s.lazyLoad, !s.hideCookieBanners, s.transparent].filter(Boolean).length;
-  const applyCfg = (c: Settings) => { setS({ ...DEFAULTS, ...c, url: s.url }); setCustomZoom(false); setMenu(false); };
-  const savePreset = () => {
-    const name = presetName.trim().slice(0, 40); if (!name) return;
-    const n = [{ name, s: { ...s, url: "" } }, ...saved.filter((p) => p.name !== name)].slice(0, 12);
-    setSaved(n); lsSet("wsnap:presets", n); setPresetName("");
-  };
-  const delPreset = (name: string) => { const n = saved.filter((p) => p.name !== name); setSaved(n); lsSet("wsnap:presets", n); };
+  const activeProfile = profileStore.profiles.find((p) => p.id === activeId) ?? null;
+  const modified = useMemo(() => !!activeProfile && fingerprint(s, extra) !== fingerprint(activeProfile.settings, activeProfile.extras), [activeProfile, s, extra]);
+  // A profile replaces every capture setting; the URL (and batch list) you're working on stays.
+  const applyProfile = (p: Profile) => { setS({ ...p.settings, url: s.url }); setExtra([...p.extras]); setCustomZoom(false); setActiveId(p.id); };
+  const applyCfg = (c: Settings) => { setS({ ...sanitizeSettings(c), url: s.url }); setCustomZoom(false); setActiveId(null); };
+  const resetAll = () => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); setActiveId(null); };
 
   return (
     <main id="top" className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
@@ -256,35 +262,18 @@ export default function Studio() {
         <Layers className="size-3.5" />{batch ? "Back to single URL" : "Batch mode: capture several URLs"}
       </button>
       <p className={`mt-1 text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
-        {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}</>}
+        {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
       </p>
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <section aria-label="Capture settings" className="h-fit space-y-5 rounded-xl border border-line bg-panel p-5">
-          <div className="relative flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Capture settings</h2>
-            <div className="flex gap-1">
-              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-soft hover:text-fg" aria-expanded={menu} onClick={() => setMenu((m) => !m)} title="Saved and recent configurations"><Bookmark className="size-3.5" />Presets</button>
-              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-soft hover:text-fg" onClick={() => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); }} title="Reset all settings to defaults"><RotateCcw className="size-3.5" />Reset</button>
+        <section aria-label="Capture settings" className="h-fit min-w-0 space-y-5 rounded-xl border border-line bg-panel p-5">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Capture settings</h2>
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-soft hover:text-fg" onClick={resetAll} title="Reset all settings to defaults"><RotateCcw className="size-3.5" />Reset</button>
             </div>
-            {menu && (
-              <div className="rise absolute right-0 top-10 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-panel p-3 shadow-xl">
-                <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); savePreset(); }}>
-                  <input className={`${inputCls} h-10`} placeholder="Name current settings" aria-label="Preset name" maxLength={40} value={presetName} onChange={(e) => setPresetName(e.target.value)} />
-                  <button className={`${btnGhost} shrink-0`} disabled={!presetName.trim()}>Save</button>
-                </form>
-                {saved.length > 0 && <p className="mb-1 mt-3 text-xs font-medium text-muted">Saved</p>}
-                {saved.map((p) => (
-                  <div key={p.name} className="flex items-center gap-1">
-                    <button className="min-h-10 flex-1 truncate rounded-md px-2 text-left text-[13px] hover:bg-soft" onClick={() => applyCfg(p.s)}>{p.name}<span className="block truncate text-xs text-muted">{describe(p.s)}</span></button>
-                    <button className="grid size-9 place-items-center rounded-md text-muted hover:bg-soft hover:text-red-500" aria-label={`Delete preset ${p.name}`} onClick={() => delPreset(p.name)}><X className="size-3.5" /></button>
-                  </div>
-                ))}
-                {recent.length > 0 && <p className="mb-1 mt-3 text-xs font-medium text-muted">Recently used</p>}
-                {recent.map((p) => <button key={p.name} className="block min-h-10 w-full truncate rounded-md px-2 text-left text-[13px] hover:bg-soft" onClick={() => applyCfg(p.s)}>{p.name}</button>)}
-                {!saved.length && !recent.length && <p className="mt-3 text-xs text-muted">Settings you use appear here.</p>}
-              </div>
-            )}
+            <ProfileBar store={profileStore} current={s} extras={extra} activeId={activeId} modified={modified} recent={recent} describe={describe}
+              onApply={applyProfile} onActive={setActiveId} onDefaults={resetAll} onApplyRecent={applyCfg} />
           </div>
           <Seg<Settings["mode"]> label="Capture mode" value={s.mode} onChange={(v) => set("mode", v)} options={[{ v: "full", label: "Full page" }, { v: "viewport", label: "Viewport" }]} />
           <div>

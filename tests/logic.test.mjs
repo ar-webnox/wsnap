@@ -96,3 +96,51 @@ test("parseOptions: new fields validated", () => {
   assert.equal(parseOptions({ url: "example.com", zoom: 9999 }).value.zoom, 300);
   assert.equal(parseOptions({ url: "example.com", systemScheme: "x" }).value.systemScheme, undefined);
 });
+
+import * as P from "./profiles.ts";
+const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
+const FULL = { mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: false, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
+
+test("profiles: every setting survives save -> serialize -> load", () => {
+  const made = P.createProfile([], "  4K   Website Capture ", FULL, ["mobile", "tablet", "mobile", "bogus"]);
+  const store = memory(); assert.ok(P.saveProfiles(store, made.list));
+  const [p] = P.loadProfiles(store).profiles;
+  assert.equal(p.name, "4K Website Capture");
+  assert.deepEqual(p.settings, FULL); assert.deepEqual(p.extras, ["tablet", "mobile"]);
+  assert.ok(!("url" in p.settings) && !("systemScheme" in p.settings));
+});
+test("profiles: names are validated; duplicate, rename, overwrite, delete behave", () => {
+  let list = P.createProfile([], "Mobile Preview", FULL, []).list;
+  assert.equal(P.createProfile(list, "mobile preview", FULL, []), null, "case-insensitive clash");
+  assert.equal(P.createProfile(list, "   ", FULL, []), null);
+  const d = P.duplicateProfile(list, list[0].id); list = d.list;
+  assert.equal(d.profile.name, "Mobile Preview copy"); assert.equal(P.duplicateProfile(list, list[0].id).profile.name, "Mobile Preview copy 2");
+  assert.equal(P.renameProfile(list, d.profile.id, "MOBILE PREVIEW"), null);
+  list = P.renameProfile(list, d.profile.id, "Other"); assert.equal(list[1].name, "Other");
+  list = P.overwriteProfile(list, d.profile.id, { ...FULL, zoom: 80 }, ["tablet"]);
+  assert.equal(list[1].settings.zoom, 80); assert.equal(list[0].settings.zoom, 125, "other profiles untouched");
+  assert.equal(P.removeProfile(list, list[0].id).length, 1);
+  let many = []; for (let i = 0; i < 40; i++) many = P.createProfile(many, `p${i}`, FULL, [])?.list ?? many;
+  assert.equal(many.length, P.MAX_PROFILES);
+});
+test("profiles: outdated, invalid, corrupt and future data are handled safely", () => {
+  const old = P.loadProfiles(memory({ [P.PROFILE_KEY]: JSON.stringify({ version: 1, profiles: [{ name: "Old", settings: { width: "x", zoom: 9999, colorScheme: "sepia", junk: 1 } }, { name: "", settings: {} }, null, { name: "NoSettings" }] }) }));
+  assert.equal(old.profiles.length, 1);
+  const s = old.profiles[0].settings;
+  assert.deepEqual([s.width, s.zoom, s.colorScheme, s.mode, s.fixed, "junk" in s], [1440, 300, "auto", "full", "keep", false]);
+  const bad = memory({ [P.PROFILE_KEY]: "{oops" }); const r = P.loadProfiles(bad);
+  assert.equal(r.profiles.length, 0); assert.equal(bad.m.get(P.BACKUP_KEY), "{oops"); assert.match(r.note, /backup/);
+  const future = memory({ [P.PROFILE_KEY]: '{"version":9,"profiles":[]}' }); const f = P.loadProfiles(future);
+  assert.ok(f.readOnly); assert.equal(future.m.get(P.PROFILE_KEY), '{"version":9,"profiles":[]}', "not overwritten");
+  assert.ok(P.loadProfiles({ getItem() { throw new Error("blocked"); }, setItem() {}, removeItem() {} }).readOnly);
+});
+test("profiles: legacy Presets are migrated once; import merges with clash handling", () => {
+  const store = memory({ [P.LEGACY_KEY]: JSON.stringify([{ name: "Full HD Desktop", s: { width: 1920, height: 1080, mode: "viewport" } }]) });
+  const first = P.loadProfiles(store);
+  assert.deepEqual([first.profiles[0].name, first.profiles[0].settings.width, store.m.has(P.LEGACY_KEY), store.m.has(P.PROFILE_KEY)], ["Full HD Desktop", 1920, false, true]);
+  const r = P.importProfiles(first.profiles, P.serialize(first.profiles));
+  assert.equal(r.added, 1); assert.equal(r.list[1].name, "Full HD Desktop (2)"); assert.notEqual(r.list[0].id, r.list[1].id);
+  assert.equal(P.importProfiles([], "not json"), null);
+  assert.equal(P.fingerprint(FULL, ["mobile", "tablet"]), P.fingerprint({ ...FULL }, ["tablet", "mobile"]));
+  assert.notEqual(P.fingerprint(FULL, []), P.fingerprint({ ...FULL, zoom: 110 }, []));
+});
