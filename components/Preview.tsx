@@ -78,7 +78,7 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
 
   const label = r.format === "jpeg" ? "JPEG" : r.format.toUpperCase();
   return (
-    <div className="rise bg-panel">
+    <div className="rise flex flex-col bg-panel lg:h-full lg:overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3 sm:px-4">
         <div className="min-w-0 text-[13px]">
           <p className="truncate font-medium" title={r.title}>{r.title}</p>
@@ -94,7 +94,7 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
           <button className={ico} onClick={toggleFull} title="Fullscreen (F)" aria-label="Fullscreen preview"><Expand className="size-4" /></button>
         </div>
       </div>
-      <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem]"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
+      <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem] lg:max-h-none lg:flex-1"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={r.src} alt={`Screenshot of ${r.title}`} width={r.width} height={r.height} decoding="async"
           className="mx-auto block h-auto max-w-none rounded-sm bg-white shadow-lg ring-1 ring-line"

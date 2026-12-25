@@ -237,14 +237,14 @@ export default function Studio() {
   const resetAll = () => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); setActiveId(null); };
 
   return (
-    <main id="top" className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
+    <main id="top" className="mx-auto max-w-[90rem] px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
       {dragging && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-bg/80 backdrop-blur-sm"><div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-center"><Upload className="mx-auto size-6 text-accent" /><p className="mt-3 text-sm font-medium">Drop an image to preview it</p><p className="text-xs text-muted">PNG, JPEG or WebP · stays in your browser</p></div></div>}
-      <div className="max-w-2xl">
-        <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Screenshot any website at the exact size you need.</h1>
-        <p className="mt-3 text-pretty text-[15px] leading-relaxed text-muted">Rendered in a real browser at your chosen viewport, full page or just what's visible. Download as PNG, JPEG or WebP.</p>
+      <div className="max-w-2xl lg:max-w-none">
+        <h1 className="text-balance text-2xl font-semibold sm:text-3xl">Screenshot any website at the exact size you need.</h1>
+        <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted">Rendered in a real browser at your chosen viewport, full page or just what's visible. Download as PNG, JPEG or WebP.</p>
       </div>
 
-      <form id="studio" className="mt-7 flex scroll-mt-20 flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
+      <form id="studio" className="mt-5 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-sm sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <div className="relative flex-1">
           {batch ? (
             <textarea className={`${inputCls} h-32 resize-y py-3 text-[15px]`} placeholder={`One URL per line (up to ${MAX_URLS})\nexample.com\nwikipedia.org`} aria-label="Website URLs" spellCheck={false} autoCapitalize="none" value={batchText} onChange={(e) => setBatchText(e.target.value)} />
@@ -265,8 +265,8 @@ export default function Studio() {
         {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
       </p>
 
-      <div className="mt-4 grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <section aria-label="Capture settings" className="h-fit min-w-0 space-y-5 rounded-xl border border-line bg-panel p-5">
+      <div className="mt-4 grid items-start gap-5 lg:grid-cols-[23.5rem_minmax(0,1fr)]">
+        <section aria-label="Capture settings" className="min-w-0 space-y-5 rounded-2xl border border-line bg-panel p-5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-5 lg:sticky lg:top-20 lg:h-[calc(100dvh-6rem)] lg:min-h-[36rem] lg:overflow-y-auto">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Capture settings</h2>
@@ -275,7 +275,7 @@ export default function Studio() {
             <ProfileBar store={profileStore} current={s} extras={extra} activeId={activeId} modified={modified} recent={recent} describe={describe}
               onApply={applyProfile} onActive={setActiveId} onDefaults={resetAll} onApplyRecent={applyCfg} />
           </div>
-          <Seg<Settings["mode"]> label="Capture mode" value={s.mode} onChange={(v) => set("mode", v)} options={[{ v: "full", label: "Full page" }, { v: "viewport", label: "Viewport" }]} />
+          <div><Seg<Settings["mode"]> label="Capture mode" value={s.mode} onChange={(v) => set("mode", v)} options={[{ v: "full", label: "Full page" }, { v: "viewport", label: "Viewport" }]} /></div>
           <div>
             <p className="mb-1.5 text-[13px] font-medium">Device</p>
             <Seg<Device> label="Device" value={s.device} onChange={pickDevice} options={[
@@ -367,8 +367,8 @@ export default function Studio() {
           </details>
         </section>
 
-        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="min-w-0 scroll-mt-20">
-          <div className="overflow-hidden rounded-xl border border-line bg-panel">
+        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col lg:sticky lg:top-20 lg:h-[calc(100dvh-6rem)] lg:min-h-[36rem]">
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-sm lg:min-h-0 lg:flex-1 [&>*]:lg:min-h-0 [&>*]:lg:flex-1">
             {status === "done" && result ? <Preview r={result} onError={reportError} />
             : loading ? (
               <div className="grid min-h-[22rem] place-items-center p-8 text-center"><div className="w-full max-w-xs">
@@ -388,9 +388,12 @@ export default function Studio() {
                 {!["INVALID_URL", "BLOCKED"].includes(error.code) && (s.url || batchText) && <button className={`${btnGhost} mt-5`} onClick={() => (failedJobs.length ? run(undefined, failedJobs) : run())}>{failedJobs.length > 1 ? `Retry failed (${failedJobs.length})` : "Try again"}</button>}
               </div></div>
             ) : (
-              <div className="grid min-h-[22rem] place-items-center p-8 text-center"><div className="max-w-sm">
-                <span className="mx-auto grid size-12 place-items-center rounded-xl border border-dashed border-line text-muted"><Camera className="size-5" /></span>
-                <p className="mt-4 text-sm font-medium">Your screenshot will appear here</p>
+              <div className="stage grid min-h-[26rem] place-items-center p-5 text-center sm:p-8"><div className="w-full max-w-xl">
+                <div aria-hidden className="mx-auto flex max-h-72 max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(100%, ${(18 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
+                  <div className="flex gap-1.5 border-b border-line p-2.5">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-line" />)}</div>
+                  <div className="grid min-h-0 flex-1 place-items-center"><span className="font-mono text-xs text-muted">{s.width} × {s.height}</span></div>
+                </div>
+                <p className="mt-6 text-base font-semibold">Your screenshot will appear here</p>
                 <p className="mt-1.5 text-sm text-muted">Paste a public web address above and choose a size or drop an existing screenshot anywhere on the page to preview it.</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">{EXAMPLES.map((x) => <button key={x} className="h-9 rounded-full border border-line px-3.5 text-[13px] hover:bg-soft" onClick={() => { setBatch(false); set("url", x); }}>{x}</button>)}</div>
               </div></div>
