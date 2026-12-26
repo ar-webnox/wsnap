@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Moon, Settings, Sun, Trash2, X, Monitor } from "lucide-react";
 import { useTheme, type Theme } from "./theme";
+import { ShortcutSettings, useShortcut, useBindings, hint } from "./Shortcuts";
 import { Seg, btnGhost } from "./ui";
 import { InstallButton } from "./Pwa";
 
@@ -18,6 +19,10 @@ function Logo() {
 export function Nav() {
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
+  const { keys } = useBindings();
+  const toggle = () => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+  useShortcut("theme", toggle);
+  useShortcut("settings", () => setOpen(true));
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
@@ -29,11 +34,11 @@ export function Nav() {
       <div className="mx-auto flex h-16 max-w-[90rem] items-center justify-between px-4 sm:px-6">
         <Logo />
         <nav className="flex items-center gap-1 text-sm">
-          <a href="#studio" className="hidden h-10 items-center rounded-lg px-3 text-muted hover:text-fg sm:flex">Studio</a>
-          <a href="#recent" className="hidden h-10 items-center rounded-lg px-3 text-muted hover:text-fg sm:flex">Recent</a>
+          <a href="#studio" className="hidden h-10 items-center rounded-lg px-3 font-medium text-muted hover:bg-soft hover:text-fg sm:flex">Studio</a>
+          <a href="#recent" className="hidden h-10 items-center rounded-lg px-3 font-medium text-muted hover:bg-soft hover:text-fg sm:flex">Recent</a>
           <InstallButton />
           <button className="grid size-10 place-items-center rounded-lg text-muted hover:bg-soft hover:text-fg" aria-label="Toggle theme"
-            onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}>
+            title={hint("Switch theme", keys.theme)} onClick={toggle}>
             <Sun className="hidden size-[18px] dark:block" /><Moon className="size-[18px] dark:hidden" />
           </button>
           <button className="grid size-10 place-items-center rounded-lg text-muted hover:bg-soft hover:text-fg" aria-label="Settings" onClick={() => setOpen(true)}>
@@ -44,7 +49,7 @@ export function Nav() {
       {open && createPortal(
         <div className="fixed inset-0 z-40 grid place-items-end bg-black/50 p-0 sm:place-items-center sm:p-4" onClick={() => setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label="Settings" onClick={(e) => e.stopPropagation()}
-            className="rise w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-2xl border border-line bg-panel p-5 shadow-2xl sm:rounded-2xl">
+            className="rise w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl border border-line bg-panel p-5 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold">Settings</h2>
               <button aria-label="Close" className="grid size-9 place-items-center rounded-lg hover:bg-soft" onClick={() => setOpen(false)}><X className="size-4" /></button>
@@ -55,11 +60,7 @@ export function Nav() {
               { v: "dark", label: "Dark", icon: <Moon className="size-3.5" /> },
               { v: "system", label: "System", icon: <Monitor className="size-3.5" /> },
             ]} />
-            <p className="mb-2 mt-5 text-[13px] font-medium">Keyboard shortcuts</p>
-            <dl className="mb-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-              {[["Ctrl/⌘ + Enter", "Generate screenshot"], ["/", "Focus the URL field"], ["+  /  −", "Zoom preview"], ["0  /  1", "Fit / actual size"], ["F", "Fullscreen preview"], ["D", "Download current screenshot"], ["Esc", "Close dialogs"]].map(([k, v]) => (
-                <div key={k} className="contents"><dt className="w-fit rounded-md border border-line bg-soft px-1.5 font-mono text-muted">{k}</dt><dd>{v}</dd></div>))}
-            </dl>
+            <div className="mt-5"><ShortcutSettings /></div>
             <p className="mb-2 mt-5 text-[13px] font-medium">Recent captures</p>
             <p className="mb-3 text-xs text-muted">Captures and settings are stored only in this browser (IndexedDB). Nothing is saved on our servers.</p>
             <button className={btnGhost} onClick={() => { window.dispatchEvent(new Event("wsnap:clear-history")); setOpen(false); }}>

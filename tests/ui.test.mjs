@@ -526,3 +526,21 @@ for (const [name, viewport] of [["320", { width: 320, height: 640 }], ["375", { 
     noErrors(u); await u.ctx.close();
   });
 }
+
+test("shortcuts: rebind, reject conflicts, turn off and persist", async () => {
+  const u = await open(); const { page } = u;
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: /Change shortcut for Toggle batch mode/ }).click();
+  await page.keyboard.press("d");
+  assert.match(await page.getByRole("dialog").innerText(), /already used by/);
+  await page.keyboard.press("m");
+  await page.getByRole("button", { name: "Turn off shortcut for Switch light / dark" }).click();
+  await page.keyboard.press("Escape");
+  await page.reload(); await page.getByRole("button", { name: "Settings", exact: true }).waitFor();
+  await page.keyboard.press("m");
+  await page.getByRole("textbox", { name: "Website URLs" }).waitFor();
+  const dark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+  const before = await dark(); await page.locator("h1").click(); await page.keyboard.press("t");
+  assert.equal(await dark(), before);
+  await u.close?.();
+});

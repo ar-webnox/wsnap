@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Camera, Globe, Layers, Loader2, Monitor, RotateCcw, Smartphone, Tablet, Upload, X } from "lucide-react";
+import { AlertTriangle, Camera, Globe, Layers, Loader2, SlidersHorizontal, FileImage, Ban, Check, Monitor, RotateCcw, Smartphone, Tablet, Upload, X } from "lucide-react";
 import { LIMITS, ZOOM_PRESETS, type CaptureOptions, type Device } from "@/lib/types";
 import { EXTRA_SIZES, MAX_URLS, planJobs, sizeKey, type ExtraDevice } from "@/lib/jobs";
 import { PRESETS } from "@/lib/presets";
@@ -9,6 +9,8 @@ import { makeThumb } from "@/lib/export";
 import * as store from "@/lib/history";
 import { Field, Group, Seg, Toggle, btnGhost, btnPrimary, inputCls } from "./ui";
 import { Preview, type Result } from "./Preview";
+import { useShortcut, useBindings, hint } from "./Shortcuts";
+import { formatCombo } from "../lib/shortcuts";
 import History from "./History";
 import { ProfileBar, useProfiles } from "./Profiles";
 import { fingerprint, sanitizeExtras, sanitizeSettings, type Profile } from "@/lib/profiles";
@@ -70,7 +72,7 @@ export default function Studio() {
   const [customZoom, setCustomZoom] = useState(false);
   const [jobStates, setJobStates] = useState<{ label: string; st: "wait" | "run" | "ok" | "fail" }[]>([]);
   const [failedJobs, setFailedJobs] = useState<Settings[]>([]);
-  const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "done" | "error" | "cancelled">("idle");
   const [error, setError] = useState<Err | null>(null);
   const [failures, setFailures] = useState<string[]>([]);
   const [progress, setProgress] = useState<{ i: number; n: number; label: string } | null>(null);
@@ -172,7 +174,7 @@ export default function Studio() {
       }
     }
     runningRef.current = false; abortRef.current = null; setProgress(null); setFailures(fails); setFailedJobs(failedList);
-    setStatus(ok > 0 ? "done" : ac.signal.aborted ? "idle" : "error");
+    setStatus(ok > 0 ? "done" : ac.signal.aborted ? "cancelled" : "error");
     if (!ok && !ac.signal.aborted && jobs.length > 1) setError({ code: "UNKNOWN", message: "None of the captures succeeded. See the details below." });
   }, [s, batch, batchText, extra, recent, persist, showBlob]);
   // Re-run only what failed, with the exact settings each job had.
@@ -209,16 +211,6 @@ export default function Studio() {
     return () => { removeEventListener("dragenter", enter); removeEventListener("dragleave", leave); removeEventListener("dragover", over); removeEventListener("drop", drop); };
   }, [importFile]);
 
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); runRef.current(); return; }
-      const t = e.target as HTMLElement;
-      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(t.tagName)) { e.preventDefault(); urlRef.current?.focus(); }
-    };
-    addEventListener("keydown", k);
-    return () => removeEventListener("keydown", k);
-  }, []);
-
   const pickDevice = (d: Device) => d === "custom" ? set("device", "custom") : setS((x) => ({ ...x, device: d, width: PRESETS[d][0].w, height: PRESETS[d][0].h }));
   const loading = status === "loading";
   const presets = s.device === "custom" ? [] : PRESETS[s.device];
@@ -229,6 +221,12 @@ export default function Studio() {
   const full = s.mode === "full";
   const extraActive = extra.filter((d) => sizeKey({ ...EXTRA_SIZES[d], device: d }) !== primaryKey);
   const changed = [s.scale !== 1, s.zoom !== 100, s.colorScheme !== "auto", s.waitUntil !== "load", s.waitMs !== 1000, !!s.userAgent?.trim(), s.fixed !== "keep", !s.lazyLoad, !s.hideCookieBanners, s.transparent].filter(Boolean).length;
+  const { keys } = useBindings();
+  useShortcut("generate", () => runRef.current());
+  useShortcut("cancel", () => abortRef.current?.abort());
+  useShortcut("focusUrl", () => urlRef.current?.focus());
+  useShortcut("batch", () => setBatch((b) => !b));
+  useShortcut("reset", () => resetAll());
   const activeProfile = profileStore.profiles.find((p) => p.id === activeId) ?? null;
   const modified = useMemo(() => !!activeProfile && fingerprint(s, extra) !== fingerprint(activeProfile.settings, activeProfile.extras), [activeProfile, s, extra]);
   // A profile replaces every capture setting; the URL (and batch list) you're working on stays.
@@ -237,47 +235,49 @@ export default function Studio() {
   const resetAll = () => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); setActiveId(null); };
 
   return (
-    <main id="top" className="mx-auto max-w-[90rem] px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
+    <main id="top" className="mx-auto max-w-[90rem] px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
       {dragging && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-bg/80 backdrop-blur-sm"><div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-center"><Upload className="mx-auto size-6 text-accent" /><p className="mt-3 text-sm font-medium">Drop an image to preview it</p><p className="text-xs text-muted">PNG, JPEG or WebP · stays in your browser</p></div></div>}
       <div className="max-w-2xl lg:max-w-none">
         <h1 className="text-balance text-2xl font-semibold sm:text-3xl">Screenshot any website at the exact size you need.</h1>
         <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted">Rendered in a real browser at your chosen viewport, full page or just what's visible. Download as PNG, JPEG or WebP.</p>
       </div>
 
-      <form id="studio" className="mt-5 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-sm sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
+      <form id="studio" className="mt-3 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-sm sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <div className="relative flex-1">
           {batch ? (
             <textarea className={`${inputCls} h-32 resize-y py-3 text-[15px]`} placeholder={`One URL per line (up to ${MAX_URLS})\nexample.com\nwikipedia.org`} aria-label="Website URLs" spellCheck={false} autoCapitalize="none" value={batchText} onChange={(e) => setBatchText(e.target.value)} />
           ) : (<>
             <Globe className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
             <input ref={urlRef} className={`${inputCls} h-12 pl-10 text-[15px]`} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-              placeholder="example.com  ( / to focus )" aria-label="Website URL" value={s.url} onChange={(e) => { set("url", e.target.value); if (status === "error") setStatus(result ? "done" : "idle"); }} />
+              placeholder={keys.focusUrl ? `example.com  ( ${formatCombo(keys.focusUrl)} to focus )` : "example.com"} aria-label="Website URL" value={s.url} onChange={(e) => { set("url", e.target.value); if (status === "error") setStatus(result ? "done" : "idle"); }} />
           </>)}
         </div>
         {loading
-          ? <button type="button" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} onClick={() => { if (Date.now() - startedAt.current > 700) abortRef.current?.abort(); }} title="Cancel this capture"><X className="size-4" />Cancel</button>
-          : <button type="submit" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} title="Ctrl/⌘ + Enter"><Camera className="size-4" />{`Generate ${nJobs} screenshot${nJobs > 1 ? "s" : ""}`}</button>}
+          ? <button type="button" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} onClick={() => { if (Date.now() - startedAt.current > 700) abortRef.current?.abort(); }} title={hint("Cancel this capture", keys.cancel)}><X className="size-4" />Cancel</button>
+          : <button type="submit" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} title={hint("Generate", keys.generate)}><Camera className="size-4" />{`Generate ${nJobs} screenshot${nJobs > 1 ? "s" : ""}`}</button>}
       </form>
-      <button type="button" className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-1 text-[13px] text-muted hover:text-fg" aria-pressed={batch} onClick={() => setBatch((b) => !b)}>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
+      <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-1 text-[13px] text-muted hover:text-fg" aria-pressed={batch} onClick={() => setBatch((b) => !b)}>
         <Layers className="size-3.5" />{batch ? "Back to single URL" : "Batch mode: capture several URLs"}
       </button>
-      <p className={`mt-1 text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
+      <p className={`text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
         {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
       </p>
+      </div>
 
-      <div className="mt-4 grid items-start gap-5 lg:grid-cols-[23.5rem_minmax(0,1fr)]">
-        <section aria-label="Capture settings" className="min-w-0 space-y-5 rounded-2xl border border-line bg-panel p-5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-5 lg:sticky lg:top-20 lg:h-[calc(100dvh-6rem)] lg:min-h-[36rem] lg:overflow-y-auto">
+      <div className="mt-2 grid items-start gap-4 lg:grid-cols-[23.5rem_minmax(0,1fr)]">
+        <section aria-label="Capture settings" className="sidebar min-w-0 space-y-4 rounded-2xl border border-line bg-panel p-4 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-4 lg:sticky lg:top-20 lg:h-[clamp(30rem,calc(100dvh-6rem),40rem)] lg:overflow-y-auto">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Capture settings</h2>
-              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-soft hover:text-fg" onClick={resetAll} title="Reset all settings to defaults"><RotateCcw className="size-3.5" />Reset</button>
+              <h2 className="flex items-center gap-2 text-sm font-semibold"><SlidersHorizontal className="size-4 text-accent" />Capture settings</h2>
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-soft hover:text-fg" onClick={resetAll} title={hint("Reset all settings to defaults", keys.reset)}><RotateCcw className="size-3.5" />Reset</button>
             </div>
             <ProfileBar store={profileStore} current={s} extras={extra} activeId={activeId} modified={modified} recent={recent} describe={describe}
               onApply={applyProfile} onActive={setActiveId} onDefaults={resetAll} onApplyRecent={applyCfg} />
           </div>
           <div><Seg<Settings["mode"]> label="Capture mode" value={s.mode} onChange={(v) => set("mode", v)} options={[{ v: "full", label: "Full page" }, { v: "viewport", label: "Viewport" }]} /></div>
           <div>
-            <p className="mb-1.5 text-[13px] font-medium">Device</p>
+            <p className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><Monitor className="size-3.5 text-muted" />Device</p>
             <Seg<Device> label="Device" value={s.device} onChange={pickDevice} options={[
               { v: "desktop", label: "Desktop", icon: <Monitor className="size-3.5" /> }, { v: "tablet", label: "Tablet", icon: <Tablet className="size-3.5" /> },
               { v: "mobile", label: "Mobile", icon: <Smartphone className="size-3.5" /> }, { v: "custom", label: "Custom" }]} />
@@ -300,7 +300,7 @@ export default function Studio() {
           </div>
           <div>
             <p className="mb-1.5 flex items-baseline justify-between text-[13px] font-medium">Additional sizes<span className="font-normal text-muted">{extraActive.length ? `+${extraActive.length} per URL` : "none"}</span></p>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {(Object.keys(EXTRA_SIZES) as ExtraDevice[]).map((d) => {
                 const z = EXTRA_SIZES[d];
                 const same = sizeKey({ ...z, device: d }) === primaryKey;
@@ -308,13 +308,13 @@ export default function Studio() {
                 return <button key={d} type="button" aria-pressed={on} disabled={same}
                   title={same ? "Same as your main capture size" : `${on ? "Remove the extra" : "Add an extra"} ${d} capture at ${z.width} × ${z.height}`}
                   onClick={() => setExtra((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
-                  className={`h-10 rounded-full border px-3.5 text-[13px] capitalize transition disabled:opacity-40 ${on ? "border-accent bg-accent/10" : "border-line hover:bg-soft"}`}>{d}<span className="ml-1.5 text-xs normal-case text-muted">{z.width}×{z.height}</span></button>;
+                  className={`flex min-h-11 flex-col items-center justify-center rounded-xl border text-[13px] capitalize transition disabled:opacity-40 ${on ? "border-accent bg-accent/10" : "border-line hover:bg-soft"}`}>{d}<span className="text-[11px] normal-case text-muted">{z.width}×{z.height}</span></button>;
               })}
             </div>
             <p className="mt-1.5 text-xs text-muted">Each selected size adds one more screenshot per URL.</p>
           </div>
           <div>
-            <p className="mb-1.5 text-[13px] font-medium">Format</p>
+            <p className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><FileImage className="size-3.5 text-muted" />Format</p>
             <Seg<Settings["format"]> label="Format" value={s.format} onChange={(v) => set("format", v)} options={[{ v: "png", label: "PNG" }, { v: "jpeg", label: "JPEG" }, { v: "webp", label: "WebP" }]} />
           </div>
           <Field label="Quality" hint={s.format === "png" ? "PNG is lossless" : `${s.quality}%`}>
@@ -367,17 +367,36 @@ export default function Studio() {
           </details>
         </section>
 
-        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col lg:sticky lg:top-20 lg:h-[calc(100dvh-6rem)] lg:min-h-[36rem]">
+        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col lg:sticky lg:top-20 lg:h-[clamp(30rem,calc(100dvh-6rem),40rem)]">
           <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-sm lg:min-h-0 lg:flex-1 [&>*]:lg:min-h-0 [&>*]:lg:flex-1">
             {status === "done" && result ? <Preview r={result} onError={reportError} />
             : loading ? (
-              <div className="grid min-h-[22rem] place-items-center p-8 text-center"><div className="w-full max-w-xs">
-                <Loader2 className="mx-auto size-6 animate-spin text-muted" />
-                <p className="mt-4 text-sm font-medium">{progress && progress.n > 1 ? `Capturing ${progress.i} of ${progress.n}` : "Capturing"}</p>
+              <div className="stage grid min-h-[20rem] place-items-center overflow-auto p-6 text-center"><div className="w-full max-w-xs">
+                <div aria-hidden className="viewfinder relative mx-auto h-32 w-48 rounded-xl border border-line bg-panel shadow-lg">
+                  <div className="space-y-2 p-4"><i className="block h-2 w-1/2 rounded bg-line" /><i className="block h-10 rounded bg-soft" /><i className="block h-2 w-4/5 rounded bg-line" /><i className="block h-2 w-2/3 rounded bg-line" /></div>
+                  <span className="scanline" />
+                </div>
+                <p className="mt-5 text-base font-semibold">{progress && progress.n > 1 ? `Capturing ${progress.i} of ${progress.n}` : "Capturing"}</p>
                 <p className="mt-1 truncate text-xs text-muted">{progress?.label}</p>
-                <p className="mt-1 text-xs text-muted">{elapsed}s elapsed · most pages finish in 5–20s</p>
-                {jobStates.length > 1 && <ul className="mt-4 space-y-1.5 text-left text-xs">{jobStates.map((j, i) => <li key={i} className="flex items-center gap-2"><span aria-hidden className={`size-1.5 shrink-0 rounded-full ${j.st === "ok" ? "bg-emerald-500" : j.st === "fail" ? "bg-red-500" : j.st === "run" ? "bg-accent" : "bg-line"}`} /><span className={`truncate ${j.st === "wait" ? "text-muted" : ""}`}>{j.label}</span><span className="sr-only">{j.st}</span></li>)}</ul>}
-                <div className="mt-5 h-1 overflow-hidden rounded-full bg-soft"><div className="sweep h-full w-1/4 rounded-full bg-accent" /></div>
+                <p className="mt-1 text-xs tabular-nums text-muted">{elapsed}s elapsed{elapsed >= 20 ? ". Still working on a slow page." : ""}</p>
+                {jobStates.length > 1 ? <>
+                  <div role="progressbar" aria-label="Captures finished" aria-valuemin={0} aria-valuemax={jobStates.length} aria-valuenow={jobStates.filter((j) => j.st === "ok" || j.st === "fail").length} className="mt-4 h-1.5 overflow-hidden rounded-full bg-line">
+                    <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${(100 * jobStates.filter((j) => j.st === "ok" || j.st === "fail").length) / jobStates.length}%` }} />
+                  </div>
+                  <ul className="mt-3 space-y-1.5 text-left text-xs">{jobStates.map((j, i) => <li key={i} className="flex items-center gap-2">
+                    <span aria-hidden className={`size-2 shrink-0 rounded-full ${j.st === "ok" ? "bg-emerald-500" : j.st === "fail" ? "bg-red-500" : j.st === "run" ? "animate-pulse bg-accent" : "bg-line"}`} />
+                    <span className="min-w-0 flex-1 truncate">{j.label}</span><span className="text-muted">{{ ok: "Done", fail: "Failed", run: "Capturing", wait: "Waiting" }[j.st]}</span></li>)}</ul>
+                </> : <div className="mx-auto mt-4 h-1 w-48 overflow-hidden rounded-full bg-line"><div className="sweep h-full w-1/4 rounded-full bg-accent" /></div>}
+              </div></div>
+            ) : status === "cancelled" ? (
+              <div role="status" className="stage grid min-h-[20rem] place-items-center p-6 text-center"><div>
+                <span className="rise mx-auto grid size-12 place-items-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"><Ban className="size-5" /></span>
+                <p className="mt-4 text-base font-semibold">Capture cancelled</p>
+                <p className="mt-1 text-sm text-muted">Nothing was saved. Your settings are unchanged.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button className={btnGhost} onClick={() => run()}>Capture again</button>
+                  {result && <button className={btnGhost} onClick={() => setStatus("done")}>Show last screenshot</button>}
+                </div>
               </div></div>
             ) : status === "error" && error ? (
               <div role="alert" className="grid min-h-[22rem] place-items-center p-8 text-center"><div className="max-w-sm">
@@ -388,12 +407,12 @@ export default function Studio() {
                 {!["INVALID_URL", "BLOCKED"].includes(error.code) && (s.url || batchText) && <button className={`${btnGhost} mt-5`} onClick={() => (failedJobs.length ? run(undefined, failedJobs) : run())}>{failedJobs.length > 1 ? `Retry failed (${failedJobs.length})` : "Try again"}</button>}
               </div></div>
             ) : (
-              <div className="stage grid min-h-[26rem] place-items-center p-5 text-center sm:p-8"><div className="w-full max-w-xl">
-                <div aria-hidden className="mx-auto flex max-h-72 max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(100%, ${(18 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
+              <div className="stage grid min-h-[20rem] place-items-center overflow-auto p-4 text-center sm:p-6"><div className="w-full max-w-xl">
+                <div aria-hidden className="mx-auto flex max-h-52 max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(100%, ${(13 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
                   <div className="flex gap-1.5 border-b border-line p-2.5">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-line" />)}</div>
                   <div className="grid min-h-0 flex-1 place-items-center"><span className="font-mono text-xs text-muted">{s.width} × {s.height}</span></div>
                 </div>
-                <p className="mt-6 text-base font-semibold">Your screenshot will appear here</p>
+                <p className="mt-4 text-base font-semibold">Your screenshot will appear here</p>
                 <p className="mt-1.5 text-sm text-muted">Paste a public web address above and choose a size or drop an existing screenshot anywhere on the page to preview it.</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">{EXAMPLES.map((x) => <button key={x} className="h-9 rounded-full border border-line px-3.5 text-[13px] hover:bg-soft" onClick={() => { setBatch(false); set("url", x); }}>{x}</button>)}</div>
               </div></div>

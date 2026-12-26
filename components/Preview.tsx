@@ -1,4 +1,5 @@
 "use client";
+import { useShortcut, useBindings, hint } from "./Shortcuts";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, Expand, Loader2, Maximize2, Minimize2, RefreshCw, ZoomIn, ZoomOut } from "lucide-react";
 import type { ImageFormat } from "@/lib/types";
@@ -59,39 +60,30 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
     } catch { onError("Couldn't copy this image to the clipboard (it may be too large or blocked by the browser)."); }
   };
 
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable) return;
-      if (e.key === "+" || e.key === "=") step(1);
-      else if (e.key === "-") step(-1);
-      else if (e.key === "0") setZoom("fit");
-      else if (e.key === "1") setZoom(100);
-      else if (e.key.toLowerCase() === "f") toggleFull();
-      else if (e.key.toLowerCase() === "d") save(r.blob, r.format);
-      else return;
-      e.preventDefault();
-    };
-    addEventListener("keydown", k);
-    return () => removeEventListener("keydown", k);
-  });
+  const { keys } = useBindings();
+  useShortcut("zoomIn", () => step(1));
+  useShortcut("zoomOut", () => step(-1));
+  useShortcut("zoomFit", () => setZoom("fit"));
+  useShortcut("zoomActual", () => setZoom(100));
+  useShortcut("fullscreen", () => toggleFull());
+  useShortcut("download", () => save(r.blob, r.format));
 
   const label = r.format === "jpeg" ? "JPEG" : r.format.toUpperCase();
   return (
     <div className="rise flex flex-col bg-panel lg:h-full lg:overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3 sm:px-4">
         <div className="min-w-0 text-[13px]">
-          <p className="truncate font-medium" title={r.title}>{r.title}</p>
+          <p className="flex items-center gap-2 font-medium" title={r.title}>{r.ms ? <span className="rise inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-400"><Check className="size-3" />Captured</span> : null}<span className="truncate">{r.title}</span></p>
           <p className="text-muted">{r.width} × {r.height}px · {formatBytes(r.blob.size)} · {label}{r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : ""}</p>
         </div>
         <div className="flex items-center gap-1.5" role="toolbar" aria-label="Zoom">
-          <button className={ico} onClick={() => step(-1)} title="Zoom out (−)" aria-label="Zoom out"><ZoomOut className="size-4" /></button>
+          <button className={ico} onClick={() => step(-1)} title={hint("Zoom out", keys.zoomOut)} aria-label="Zoom out"><ZoomOut className="size-4" /></button>
           <span className="w-12 text-center text-[13px] tabular-nums text-muted">{pct ? `${pct}%` : "Fit"}</span>
-          <button className={ico} onClick={() => step(1)} title="Zoom in (+)" aria-label="Zoom in"><ZoomIn className="size-4" /></button>
-          <button className={ico} onClick={() => setZoom(zoom === "fit" ? 100 : "fit")} title={zoom === "fit" ? "Actual size (1)" : "Fit to width (0)"} aria-label="Toggle fit or actual size">
+          <button className={ico} onClick={() => step(1)} title={hint("Zoom in", keys.zoomIn)} aria-label="Zoom in"><ZoomIn className="size-4" /></button>
+          <button className={ico} onClick={() => setZoom(zoom === "fit" ? 100 : "fit")} title={zoom === "fit" ? hint("Actual size", keys.zoomActual) : hint("Fit to width", keys.zoomFit)} aria-label="Toggle fit or actual size">
             {zoom === "fit" ? <Maximize2 className="size-4" /> : <Minimize2 className="size-4" />}
           </button>
-          <button className={ico} onClick={toggleFull} title="Fullscreen (F)" aria-label="Fullscreen preview"><Expand className="size-4" /></button>
+          <button className={ico} onClick={toggleFull} title={hint("Fullscreen", keys.fullscreen)} aria-label="Fullscreen preview"><Expand className="size-4" /></button>
         </div>
       </div>
       <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem] lg:max-h-none lg:flex-1"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
@@ -113,7 +105,7 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
       </details>
       {r.notes.length > 0 && <ul className="space-y-1 border-t border-line bg-amber-500/10 px-4 py-3 text-[13px]">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       <div className="flex flex-wrap gap-2 border-t border-line p-3 sm:px-4">
-        <button className={`${btnPrimary} h-10`} onClick={() => save(r.blob, r.format)} title="Download the original file (D)"><Download className="size-4" />Download {label}</button>
+        <button className={`${btnPrimary} h-10`} onClick={() => save(r.blob, r.format)} title={hint("Download the original file", keys.download)}><Download className="size-4" />Download {label}</button>
         {r.format === "png" && (["jpeg", "webp"] as ImageFormat[]).map((f) => (
           <button key={f} className={btnGhost} disabled={!!busy} onClick={() => exportAs(f)} title={`Convert this PNG to ${f.toUpperCase()}`}>
             {busy === f ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}{f === "jpeg" ? "JPEG" : "WebP"}

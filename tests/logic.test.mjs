@@ -144,3 +144,16 @@ test("profiles: legacy Presets are migrated once; import merges with clash handl
   assert.equal(P.fingerprint(FULL, ["mobile", "tablet"]), P.fingerprint({ ...FULL }, ["tablet", "mobile"]));
   assert.notEqual(P.fingerprint(FULL, []), P.fingerprint({ ...FULL, zoom: 110 }, []));
 });
+
+test("shortcuts: defaults are unique, allowed and clash-proof", async () => {
+  const S = await import("./shortcuts.ts");
+  const d = S.resolve({}); const v = Object.values(d);
+  assert.equal(new Set(v).size, v.length);
+  assert.ok(v.every((c) => c && !S.isReserved(c)));
+  assert.equal(S.comboOf({ key: "Enter", metaKey: true }), "mod+enter");
+  assert.equal(S.comboOf({ key: "?", shiftKey: true }), "?");
+  const o = S.resolve({ theme: "d", reset: "" });
+  assert.equal(o.theme, "d"); assert.equal(o.download, ""); assert.equal(o.reset, "");
+  assert.equal(S.conflictOf(d, "theme", "d").id, "download");
+  assert.equal(S.formatCombo("+"), "+");
+});

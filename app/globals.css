@@ -3,11 +3,11 @@
 
 :root {
   --bg: #f1f2f6; --panel: #ffffff; --soft: #f4f5f9; --line: #dfe1e9;
-  --fg: #14161f; --muted: #5b6072; --accent: #4f46e5; --on-accent: #ffffff; color-scheme: light;
+  --fg: #14161f; --muted: #5b6072; --accent: #3457d5; --on-accent: #ffffff; color-scheme: light;
 }
 .dark {
   --bg: #09090b; --panel: #121319; --soft: #1b1d26; --line: #282b37;
-  --fg: #f4f5f8; --muted: #9ea3b5; --accent: #8b93ff; --on-accent: #0b0c14; color-scheme: dark;
+  --fg: #f4f5f8; --muted: #9ea3b5; --accent: #7ea6f4; --on-accent: #0a1020; color-scheme: dark;
 }
 @theme inline {
   --color-bg: var(--bg); --color-panel: var(--panel); --color-soft: var(--soft);
@@ -21,6 +21,12 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -
 h1, h2, h3 { letter-spacing: -0.02em; }
 /* Set while the theme changes, so every surface repaints in the same frame. */
 .theme-switching, .theme-switching *, .theme-switching ::before, .theme-switching ::after { transition: none !important; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent; }
+.sidebar { scrollbar-gutter: stable; overscroll-behavior: contain; }
+.scanline { position: absolute; inset: 0 0 auto; height: 2px; background: var(--accent); box-shadow: 0 0 12px var(--accent); animation: scan 1.8s ease-in-out infinite alternate; }
+@keyframes scan { from { top: 8%; } to { top: 90%; } }
+.viewfinder::before { content: ""; position: absolute; inset: -8px; pointer-events: none; border: 2px solid var(--accent); border-radius: 1rem;
+  mask: conic-gradient(at 22px 22px, transparent 75%, #000 0) 0 0 / calc(100% - 22px) calc(100% - 22px); }
 .stage { background-color: var(--soft); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
 .checker {
   background-color: var(--soft);

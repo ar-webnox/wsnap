@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useShortcut } from "./Shortcuts";
 import { Bookmark, Check, ChevronDown, Copy, Download, Pencil, Trash2, Upload } from "lucide-react";
 import * as P from "@/lib/profiles";
 import type { ExtraDevice } from "@/lib/jobs";
@@ -67,6 +68,8 @@ export function ProfileBar({ store, current, extras, activeId, modified, recent,
   }, [open, close]);
 
   const apply = (p: P.Profile) => { onApply(p); close(); };
+  const saveRef = useRef<HTMLButtonElement>(null);
+  useShortcut("saveProfile", () => saveRef.current?.click());
   const save = () => {
     const clean = P.cleanName(name);
     if (!clean) return;
@@ -121,7 +124,7 @@ export function ProfileBar({ store, current, extras, activeId, modified, recent,
           <ChevronDown className={`size-4 shrink-0 text-muted transition ${open ? "rotate-180" : ""}`} />
         </button>
         <button type="button" className={`${btnGhost} h-11 shrink-0`} title="Save the current settings as a profile" disabled={readOnly}
-          onClick={() => { wantName.current = true; setOpen(true); if (open) nameRef.current?.focus(); }}>Save</button>
+          ref={saveRef} onClick={() => { wantName.current = true; setOpen(true); if (open) nameRef.current?.focus(); }}>Save</button>
       </div>
 
       {open && (
