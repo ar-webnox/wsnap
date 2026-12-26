@@ -235,14 +235,17 @@ export default function Studio() {
   const resetAll = () => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); setActiveId(null); };
 
   return (
-    <main id="top" className="mx-auto max-w-[90rem] px-4 pb-10 pt-4 sm:px-6 sm:pt-5">
+    <main id="top" className="mx-auto max-w-[96rem] px-4 pb-8 pt-4 sm:px-6">
       {dragging && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-bg/80 backdrop-blur-sm"><div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-center"><Upload className="mx-auto size-6 text-accent" /><p className="mt-3 text-sm font-medium">Drop an image to preview it</p><p className="text-xs text-muted">PNG, JPEG or WebP · stays in your browser</p></div></div>}
-      <div className="max-w-2xl lg:max-w-none">
-        <h1 className="text-balance text-2xl font-semibold sm:text-3xl">Screenshot any website at the exact size you need.</h1>
-        <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted">Rendered in a real browser at your chosen viewport, full page or just what's visible. Download as PNG, JPEG or WebP.</p>
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+        <div>
+          <p className="mb-1 flex items-center gap-2 text-xs font-semibold text-accent"><span aria-hidden className="size-1.5 rounded-full bg-accent" />WSNAP screenshot studio</p>
+          <h1 className="text-balance text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] sm:text-4xl">Any website, <span className="text-muted">framed exactly.</span></h1>
+        </div>
+        <p className="max-w-sm text-pretty text-sm leading-relaxed text-muted">Real-browser screenshots at any viewport, full page or visible area. PNG, JPEG or WebP.</p>
+      </header>
 
-      <form id="studio" className="mt-3 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-sm sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
+      <form id="studio" className="crop mt-5 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-xl sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <div className="relative flex-1">
           {batch ? (
             <textarea className={`${inputCls} h-32 resize-y py-3 text-[15px]`} placeholder={`One URL per line (up to ${MAX_URLS})\nexample.com\nwikipedia.org`} aria-label="Website URLs" spellCheck={false} autoCapitalize="none" value={batchText} onChange={(e) => setBatchText(e.target.value)} />
@@ -265,8 +268,8 @@ export default function Studio() {
       </p>
       </div>
 
-      <div className="mt-2 grid items-start gap-4 lg:grid-cols-[23.5rem_minmax(0,1fr)]">
-        <section aria-label="Capture settings" className="sidebar min-w-0 space-y-4 rounded-2xl border border-line bg-panel p-4 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-4 lg:sticky lg:top-20 lg:h-[clamp(30rem,calc(100dvh-6rem),40rem)] lg:overflow-y-auto">
+      <div className="mt-2 grid items-start gap-3 md:grid-cols-[18.5rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
+        <section aria-label="Capture settings" className="sidebar min-w-0 space-y-4 rounded-2xl border border-line bg-panel p-3.5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-4 md:sticky md:top-20 md:h-[clamp(30rem,calc(100dvh-6rem),42rem)] md:overflow-y-auto lg:top-4">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-semibold"><SlidersHorizontal className="size-4 text-accent" />Capture settings</h2>
@@ -367,11 +370,11 @@ export default function Studio() {
           </details>
         </section>
 
-        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col lg:sticky lg:top-20 lg:h-[clamp(30rem,calc(100dvh-6rem),40rem)]">
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-sm lg:min-h-0 lg:flex-1 [&>*]:lg:min-h-0 [&>*]:lg:flex-1">
+        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col md:sticky md:top-20 md:h-[clamp(30rem,calc(100dvh-6rem),42rem)] lg:top-4">
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-sm md:min-h-0 md:flex-1 [&>*]:md:min-h-0 [&>*]:md:flex-1">
             {status === "done" && result ? <Preview r={result} onError={reportError} />
             : loading ? (
-              <div className="stage grid min-h-[20rem] place-items-center overflow-auto p-6 text-center"><div className="w-full max-w-xs">
+              <div className="stage grid h-full min-h-[20rem] place-items-center overflow-auto p-6 text-center"><div className="w-full max-w-xs">
                 <div aria-hidden className="viewfinder relative mx-auto h-32 w-48 rounded-xl border border-line bg-panel shadow-lg">
                   <div className="space-y-2 p-4"><i className="block h-2 w-1/2 rounded bg-line" /><i className="block h-10 rounded bg-soft" /><i className="block h-2 w-4/5 rounded bg-line" /><i className="block h-2 w-2/3 rounded bg-line" /></div>
                   <span className="scanline" />
@@ -389,7 +392,7 @@ export default function Studio() {
                 </> : <div className="mx-auto mt-4 h-1 w-48 overflow-hidden rounded-full bg-line"><div className="sweep h-full w-1/4 rounded-full bg-accent" /></div>}
               </div></div>
             ) : status === "cancelled" ? (
-              <div role="status" className="stage grid min-h-[20rem] place-items-center p-6 text-center"><div>
+              <div role="status" className="stage grid h-full min-h-[20rem] place-items-center p-6 text-center"><div>
                 <span className="rise mx-auto grid size-12 place-items-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"><Ban className="size-5" /></span>
                 <p className="mt-4 text-base font-semibold">Capture cancelled</p>
                 <p className="mt-1 text-sm text-muted">Nothing was saved. Your settings are unchanged.</p>
@@ -407,9 +410,9 @@ export default function Studio() {
                 {!["INVALID_URL", "BLOCKED"].includes(error.code) && (s.url || batchText) && <button className={`${btnGhost} mt-5`} onClick={() => (failedJobs.length ? run(undefined, failedJobs) : run())}>{failedJobs.length > 1 ? `Retry failed (${failedJobs.length})` : "Try again"}</button>}
               </div></div>
             ) : (
-              <div className="stage grid min-h-[20rem] place-items-center overflow-auto p-4 text-center sm:p-6"><div className="w-full max-w-xl">
+              <div className="stage grid h-full min-h-[20rem] place-items-center overflow-auto p-4 text-center sm:p-6"><div className="w-full max-w-xl">
                 <div aria-hidden className="mx-auto flex max-h-52 max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(100%, ${(13 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
-                  <div className="flex gap-1.5 border-b border-line p-2.5">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-line" />)}</div>
+                  <div className="flex gap-1.5 border-b border-line p-2.5">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-accent/50" />)}</div>
                   <div className="grid min-h-0 flex-1 place-items-center"><span className="font-mono text-xs text-muted">{s.width} × {s.height}</span></div>
                 </div>
                 <p className="mt-4 text-base font-semibold">Your screenshot will appear here</p>

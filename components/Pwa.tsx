@@ -78,8 +78,8 @@ export function InstallButton() {
   return (
     <>
       <button type="button" onClick={click} title="Install WSNAP as an app" aria-label="Install WSNAP app"
-        className="inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted transition hover:bg-soft hover:text-fg">
-        <Download className="size-[17px]" /><span className="hidden min-[400px]:inline">Install</span>
+        className="navlink">
+        <Download className="size-[18px]" /><span className="max-lg:sr-only">Install</span>
       </button>
       {/* Portaled to <body>: the nav uses backdrop-blur, which would otherwise trap fixed-position overlays inside the header. */}
       {help && createPortal(

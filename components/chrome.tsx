@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Moon, Settings, Sun, Trash2, X, Monitor } from "lucide-react";
+import { Moon, Settings, Sun, Trash2, X, Monitor , Camera, History } from "lucide-react";
 import { useTheme, type Theme } from "./theme";
 import { ShortcutSettings, useShortcut, useBindings, hint } from "./Shortcuts";
 import { Seg, btnGhost } from "./ui";
@@ -9,9 +9,9 @@ import { InstallButton } from "./Pwa";
 
 function Logo() {
   return (
-    <a href="#top" className="flex items-center gap-2.5" aria-label="WSNAP home">
-      <img src="/icon.svg" alt="" width={28} height={28} className="size-7 rounded-md" />
-      <span className="text-[15px] font-semibold tracking-tight">WSNAP</span>
+    <a href="#top" className="flex items-center gap-2.5 lg:flex-col" aria-label="WSNAP home">
+      <img src="/icon.svg" alt="" width={36} height={36} className="size-8 rounded-[9px] ring-1 ring-line lg:size-10" />
+      <span className="text-[15px] font-bold tracking-[-0.04em] lg:hidden">WSNAP</span>
     </a>
   );
 }
@@ -30,12 +30,13 @@ export function Nav() {
     return () => removeEventListener("keydown", k);
   }, [open]);
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-[90rem] items-center justify-between px-4 sm:px-6">
+    <header className="rail sticky top-0 z-30 border-b border-line bg-panel/90 backdrop-blur lg:fixed lg:inset-y-0 lg:left-0 lg:w-20 lg:border-b-0 lg:border-r">
+      <div className="flex h-14 items-center justify-between px-3 sm:px-6 lg:h-full lg:flex-col lg:px-0 lg:py-4">
         <Logo />
-        <nav className="flex items-center gap-1 text-sm">
-          <a href="#studio" className="hidden h-10 items-center rounded-lg px-3 font-medium text-muted hover:bg-soft hover:text-fg sm:flex">Studio</a>
-          <a href="#recent" className="hidden h-10 items-center rounded-lg px-3 font-medium text-muted hover:bg-soft hover:text-fg sm:flex">Recent</a>
+        <nav aria-label="Main" className="flex items-center gap-0.5 lg:w-full lg:flex-1 lg:flex-col lg:gap-1.5 lg:pt-6">
+          <a href="#studio" className="navlink max-[419px]:hidden"><Camera className="size-[18px]" /><span className="max-lg:sr-only">Studio</span></a>
+          <a href="#recent" className="navlink"><History className="size-[18px]" /><span className="max-lg:sr-only">Recent</span></a>
+          <span aria-hidden className="hidden lg:block lg:flex-1" />
           <InstallButton />
           <button className="grid size-10 place-items-center rounded-lg text-muted hover:bg-soft hover:text-fg" aria-label="Toggle theme"
             title={hint("Switch theme", keys.theme)} onClick={toggle}>
@@ -76,7 +77,7 @@ export function Nav() {
 
 export function Footer() {
   return (
-    <footer className="border-t border-line">
+    <footer className="mt-4 border-t border-line">
       <div className="mx-auto flex max-w-[90rem] flex-col gap-3 px-4 py-8 text-xs text-muted md:flex-row md:items-center md:justify-between sm:px-6">
         <span>© {new Date().getFullYear()} WSNAP. Screenshots are rendered live in a real Chromium browser and never stored.</span>
         <span>Public pages only. Private networks are blocked.</span>

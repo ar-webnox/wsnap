@@ -3,7 +3,7 @@
  * - Pages: network-first, falling back to the cached shell, then /offline.html.
  * - Static assets: cache-first (hashed /_next/static files are immutable).
  * Bump VERSION to invalidate old caches. */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `wsnap-shell-${VERSION}`;
 const ASSETS = `wsnap-assets-${VERSION}`;
 const PRECACHE = ["/", "/offline.html", "/manifest.webmanifest", "/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];

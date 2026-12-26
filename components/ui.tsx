@@ -2,9 +2,9 @@
 import type { ReactNode } from "react";
 
 export const inputCls =
-  "h-10 w-full rounded-xl border border-line bg-panel px-3 text-sm text-fg placeholder:text-muted/70 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:opacity-50";
+  "h-10 w-full rounded-xl border border-line bg-soft/60 px-3 text-sm text-fg placeholder:text-muted/70 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25 disabled:opacity-50";
 export const btnPrimary =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-on-accent transition hover:brightness-110 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/.25)] transition hover:brightness-110 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50";
 export const btnGhost =
   "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-panel px-3.5 text-sm font-medium text-fg transition hover:bg-soft active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -22,10 +22,10 @@ export function Seg<T extends string | number>({ value, onChange, options, label
   options: { v: T; label: string; icon?: ReactNode }[];
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-soft p-1">
+    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-xl border border-line bg-soft p-0.5 md:max-xl:[&_svg]:hidden">
       {options.map((o) => (
         <button key={String(o.v)} type="button" role="radio" aria-checked={value === o.v} onClick={() => onChange(o.v)}
-          className={`flex h-9 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium transition ${value === o.v ? "bg-panel text-accent shadow-sm ring-1 ring-accent/40" : "text-muted hover:text-fg"}`}>
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium transition ${value === o.v ? "bg-fg text-bg shadow-sm" : "text-muted hover:text-fg"}`}>
           {o.icon}{o.label}
         </button>
       ))}
@@ -48,7 +48,7 @@ export function Toggle({ checked, onChange, label, hint, disabled, title }: { ch
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="space-y-3.5">
-      <p className="text-[13px] font-semibold">{title}</p>
+      <p className="flex items-center gap-2 text-[13px] font-semibold"><span aria-hidden className="h-3 w-0.5 rounded-full bg-accent" />{title}</p>
       {children}
     </div>
   );

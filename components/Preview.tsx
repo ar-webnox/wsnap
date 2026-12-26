@@ -70,7 +70,7 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
 
   const label = r.format === "jpeg" ? "JPEG" : r.format.toUpperCase();
   return (
-    <div className="rise flex flex-col bg-panel lg:h-full lg:overflow-y-auto">
+    <div className="rise flex flex-col bg-panel md:h-full md:overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3 sm:px-4">
         <div className="min-w-0 text-[13px]">
           <p className="flex items-center gap-2 font-medium" title={r.title}>{r.ms ? <span className="rise inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-400"><Check className="size-3" />Captured</span> : null}<span className="truncate">{r.title}</span></p>
@@ -86,7 +86,7 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
           <button className={ico} onClick={toggleFull} title={hint("Fullscreen", keys.fullscreen)} aria-label="Fullscreen preview"><Expand className="size-4" /></button>
         </div>
       </div>
-      <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem] lg:max-h-none lg:flex-1"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
+      <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem] md:max-h-none md:flex-1"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={r.src} alt={`Screenshot of ${r.title}`} width={r.width} height={r.height} decoding="async"
           className="mx-auto block h-auto max-w-none rounded-sm bg-white shadow-lg ring-1 ring-line"

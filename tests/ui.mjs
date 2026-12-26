@@ -17,7 +17,7 @@ await esbuild.build({
   define: { "process.env.NODE_ENV": '"production"' }, tsconfig: "tsconfig.json", logLevel: "error",
   plugins: [{ name: "stub-lucide", setup(b) {
     b.onResolve({ filter: /^lucide-react$/ }, () => ({ path: "lucide", namespace: "stub" }));
-    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ loader: "js", contents: `import {createElement as h} from "react"; const mk=(n)=>(p)=>h("svg",{...p,"data-icon":n,width:16,height:16}); export const ${["AlertTriangle","Bookmark","Camera","Globe","Layers","Loader2","Monitor","RotateCcw","Smartphone","Tablet","Upload","X","Check","Columns2","Pencil","Trash2","Copy","Download","Expand","Maximize2","Minimize2","RefreshCw","ZoomIn","ZoomOut","Moon","Settings","Sun","Share","WifiOff","ChevronDown","SlidersHorizontal","FileImage","Ban"].map((n) => `${n}=mk("${n}")`).join(",")};`, resolveDir: "." }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ loader: "js", contents: `import {createElement as h} from "react"; const mk=(n)=>(p)=>h("svg",{...p,"data-icon":n,width:16,height:16}); export const ${["AlertTriangle","Bookmark","Camera","Globe","Layers","Loader2","Monitor","RotateCcw","Smartphone","Tablet","Upload","X","Check","Columns2","Pencil","Trash2","Copy","Download","Expand","Maximize2","Minimize2","RefreshCw","ZoomIn","ZoomOut","Moon","Settings","Sun","Share","WifiOff","ChevronDown","SlidersHorizontal","FileImage","Ban","History"].map((n) => `${n}=mk("${n}")`).join(",")};`, resolveDir: "." }));
   } }],
 });
 // Real Tailwind CSS from the app's own stylesheet + every class token in the sources.

@@ -73,7 +73,7 @@ export default function History({ items, storageNote, onOpen, onRename, onDelete
   const commit = (id: string) => { onRename(id, draft); setEditing(null); };
 
   return (
-    <section id="recent" className="mt-12 scroll-mt-20 border-t border-line pt-10">
+    <section id="recent" className="mt-6 scroll-mt-20 rounded-2xl border border-line bg-panel p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Recent captures</h2>
