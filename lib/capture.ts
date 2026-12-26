@@ -28,33 +28,29 @@ async function launch(): Promise<Browser> {
         args: [...sparticuz.args, "--hide-scrollbars"],
         executablePath: await sparticuz.executablePath(),
         headless: true,
+        timeout: 20_000,
       });
     }
-    return await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--hide-scrollbars"] });
-  } catch {
+    return await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--hide-scrollbars"], timeout: 20_000 });
+  } catch (e) {
+    console.error("[wsnap] browser launch failed:", e);
     throw new CaptureError("BROWSER",
       "The screenshot browser could not start. If you're running locally, run `npm run setup:browser` (or set CHROME_PATH); otherwise try again in a moment.", 503);
   }
 }
 
-// A warm browser is reused between requests on the same instance (saves 2-5s of launch time).
-// Each capture still gets its own isolated context, which is always closed.
-let shared: Promise<Browser> | null = null;
-async function getBrowser(): Promise<Browser> {
-  if (shared) {
-    try { const b = await shared; if (b.isConnected()) return b; } catch {}
-    shared = null;
-  }
-  const p = launch();
-  shared = p;
-  p.then((b) => b.on("disconnected", () => { if (shared === p) shared = null; })).catch(() => { if (shared === p) shared = null; });
-  return p;
+// Every capture gets its own browser. Serverless Chromium runs with --single-process, where closing a context
+// kills the whole browser, so a reused one is dead (or dying) by the time the next request arrives.
+const open = new Set<Browser>();
+async function close(b: Browser) {
+  open.delete(b);
+  let t: NodeJS.Timeout | undefined;
+  // A wedged browser must not keep the request (and the one-at-a-time lock) waiting.
+  await Promise.race([b.close().catch(() => {}), new Promise<void>((r) => { t = setTimeout(r, 5000); })]);
+  clearTimeout(t);
 }
-/** Closes the warm shared browser (used after crashes and by tests for a clean exit). */
-export async function discardBrowser() {
-  const p = shared; shared = null;
-  try { await (await p)?.close(); } catch {}
-}
+/** Closes any browser still open (used by tests for a clean exit). */
+export async function discardBrowser() { await Promise.all([...open].map(close)); }
 
 function mapError(e: unknown): CaptureError {
   if (e instanceof CaptureError) return e;
@@ -63,10 +59,23 @@ function mapError(e: unknown): CaptureError {
   if (/ERR_CERT|ERR_SSL|SSL_/.test(m)) return new CaptureError("TLS", "The site's security certificate is invalid, so it can't be captured safely.", 422);
   if (/ERR_BLOCKED_BY_CLIENT/.test(m)) return new CaptureError("BLOCKED", "This address points to a private or restricted network and can't be captured.", 400);
   if (/ERR_CONNECTION|ERR_ADDRESS|ERR_NETWORK|ERR_EMPTY|ERR_TOO_MANY_REDIRECTS|ERR_INTERNET/.test(m)) return new CaptureError("UNREACHABLE", "The website couldn't be reached. It may be offline or may block automated visitors.", 422);
-  if (/Download is starting/i.test(m)) return new CaptureError("UNSUPPORTED", "This address serves a file download rather than a web page, so it can't be captured as a screenshot.", 422);
+  if (/Download is starting|page\.goto: net::ERR_ABORTED/i.test(m)) return new CaptureError("UNSUPPORTED", "This address serves a file download rather than a web page, so it can't be captured as a screenshot.", 422);
+  const net = m.match(/net::(ERR_[A-Z0-9_]+)/)?.[1];
+  if (net) return new CaptureError("UNREACHABLE", `The website couldn't be loaded (${net}).`, 422);
   if (/Timeout|timed out/i.test(m)) return new CaptureError("TIMEOUT", "The page took too long to load. Try 'DOM ready' wait mode, a smaller viewport or turn off full-page capture.", 504);
-  if (/out of memory|Target (page, context or browser has been )?closed|crash|Protocol error|Cannot take screenshot/i.test(m)) return new CaptureError("MEMORY", "The page was too large or heavy to capture. Try viewport mode, a lower scale factor or a smaller width.", 413);
-  return new CaptureError("UNKNOWN", "The screenshot couldn't be completed. Please try again.", 500);
+  if (/out of memory|Cannot take screenshot|Unable to capture screenshot/i.test(m)) return new CaptureError("MEMORY", "The page was too large or heavy to capture. Try viewport mode, a lower scale factor or a smaller width.", 413);
+  if (CRASHED.test(m)) return new CaptureError("BROWSER", "The screenshot browser crashed while rendering this page. It may be too heavy; try viewport mode or a lower scale factor.", 503);
+  if (/ENOSPC|ENOMEM|EMFILE/.test(m)) return new CaptureError("MEMORY", `The server ran out of resources (${m.match(/ENOSPC|ENOMEM|EMFILE/)![0]}). Try again in a minute.`, 503);
+  // Name the real reason; strip stack, call log and server paths.
+  const reason = m.split("\n")[0].replace(/(\/[\w.@-]+){2,}/g, "…").slice(0, 160);
+  return new CaptureError("UNKNOWN", `The screenshot couldn't be completed: ${reason}`, 500);
+}
+
+// Sandboxed pages (e.g. a CSP "sandbox" header) never run page timers, so in-page waits are also bounded here.
+async function within(step: Promise<unknown>, ms: number) {
+  let t: NodeJS.Timeout | undefined;
+  await Promise.race([step.catch(() => {}), new Promise<void>((r) => { t = setTimeout(r, ms); })]);
+  clearTimeout(t);
 }
 
 async function dismissCookies(page: Page) {
@@ -138,22 +147,47 @@ async function encode(png: Buffer, format: ImageFormat, quality: number, notes: 
   throw new CaptureError("TOO_LARGE", "This capture is too large to download from the free hosting tier (4.5 MB limit), even at reduced quality. Use viewport mode or a lower scale factor.", 413);
 }
 
+const CRASHED = /Target (page, context or browser )?(has been )?closed|Target closed|Browser closed|has been disconnected|Page crashed|Target crashed|Protocol error/i;
+const TRANSIENT_NET = /ERR_(CONNECTION_RESET|CONNECTION_CLOSED|NETWORK_CHANGED|EMPTY_RESPONSE|HTTP2_PROTOCOL_ERROR|QUIC_PROTOCOL_ERROR|SOCKET_NOT_CONNECTED)|Execution context was destroyed/;
+
+/** Captures one page, retrying once when the failure is likely temporary and there is time left. */
 export async function capture(o: CaptureOptions, signal?: AbortSignal) {
   const t0 = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const r = await captureAttempt(o, t0, signal);
+      return { ...r, ms: Date.now() - t0 };
+    } catch (e) {
+      if (signal?.aborted) throw new CaptureError("UNKNOWN", "Capture cancelled.", 499);
+      const raw = e instanceof Error ? e.message : String(e);
+      if (!(e instanceof CaptureError)) console.error(`[wsnap] attempt ${attempt} failed for ${new URL(o.url).hostname}:`, raw);
+      const temporary = !(e instanceof CaptureError) && (CRASHED.test(raw) || TRANSIENT_NET.test(raw));
+      if (attempt >= 2 || !temporary || LIMITS.totalBudgetMs - (Date.now() - t0) < 25_000) throw mapError(e);
+    }
+  }
+}
+
+async function captureAttempt(o: CaptureOptions, t0: number, signal?: AbortSignal) {
   const left = () => LIMITS.totalBudgetMs - (Date.now() - t0);
   const notes: string[] = [];
-  let ctx: BrowserContext | undefined;
+  let browser: Browser | undefined;
+  let deadline: NodeJS.Timeout | undefined;
+  let expired = false;
+  const onAbort = () => { if (browser) void close(browser); };
   try {
-    const browser = await getBrowser();
-    const mobile = o.device === "mobile" || o.device === "tablet";
-    const onAbort = () => { ctx?.close().catch(() => {}); };
+    browser = await launch();
+    open.add(browser);
     signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) throw new Error("aborted");
+    // page.evaluate() has no timeout of its own; closing the browser ends a page that never responds.
+    deadline = setTimeout(() => { expired = true; onAbort(); }, Math.max(1000, left()));
+    const mobile = o.device === "mobile" || o.device === "tablet";
     // Browser zoom, viewport size and device scale factor are three independent inputs (see lib/geometry.ts).
     const { vw, vh, eff } = zoomGeometry(o.width, o.height, o.scale, o.zoom);
     // Colour scheme is set on the context, so it is in effect before the first byte of the page is parsed.
     // "auto" emulates the visitor's own preference (Playwright would otherwise always report "light").
     const scheme = o.colorScheme === "auto" ? (o.systemScheme ?? "no-preference") : o.colorScheme;
-    ctx = await browser.newContext({
+    const ctx = await browser.newContext({
       viewport: { width: vw, height: vh },
       deviceScaleFactor: eff,
       colorScheme: scheme,
@@ -166,15 +200,17 @@ export async function capture(o: CaptureOptions, signal?: AbortSignal) {
     await ctx.route("**/*", async (route) => {
       const req = route.request();
       const u = new URL(req.url());
-      if (u.protocol === "data:" || u.protocol === "blob:" || u.protocol === "about:") return route.continue();
+      // The page can close while a request is pending; that must never become an unhandled rejection.
+      const pass = () => route.continue().catch(() => {});
+      if (u.protocol === "data:" || u.protocol === "blob:" || u.protocol === "about:") return pass();
       try {
         if (u.protocol !== "http:" && u.protocol !== "https:") throw new BlockedHostError(u.protocol);
         if (u.port && u.port !== "80" && u.port !== "443") throw new BlockedHostError(u.host);
         await assertPublicHost(u.hostname);
-        return route.continue();
+        return pass();
       } catch {
         if (req.isNavigationRequest() && req.frame() === req.frame().page().mainFrame()) blockedMain = true;
-        return route.abort("blockedbyclient");
+        return route.abort("blockedbyclient").catch(() => {});
       }
     });
 
@@ -203,12 +239,14 @@ export async function capture(o: CaptureOptions, signal?: AbortSignal) {
     if (/application\/(pdf|zip|octet-stream)|video\/|audio\//i.test(ctype)) throw new CaptureError("UNSUPPORTED", "This address is a document or media file, not a web page. WSNAP captures rendered web pages only.", 422);
 
     if (o.waitUntil === "networkidle") await page.waitForLoadState("networkidle", { timeout: Math.min(8000, Math.max(1000, left() - 20_000)) }).catch(() => notes.push("The page never became fully idle; captured after the wait limit."));
-    if (o.hideCookieBanners) await dismissCookies(page);
-    if (o.mode === "full" && o.lazyLoad) await loadLazyContent(page, Math.min(9000, Math.max(0, left() - 20_000)));
-    if (o.mode === "full" && o.lazyLoad) await waitForImages(page, Math.min(4000, Math.max(0, left() - 18_000)));
+    if (o.hideCookieBanners) await within(dismissCookies(page), 3000);
+    const lazyMs = Math.min(9000, Math.max(0, left() - 20_000));
+    if (o.mode === "full" && o.lazyLoad) await within(loadLazyContent(page, lazyMs), lazyMs + 1500);
+    const imgMs = Math.min(4000, Math.max(0, left() - 18_000));
+    if (o.mode === "full" && o.lazyLoad) await within(waitForImages(page, imgMs), imgMs + 500);
     if (o.mode === "full" && o.fixed !== "keep") await adjustFixed(page, o.fixed);
     if (o.waitMs > 0) await page.waitForTimeout(Math.min(o.waitMs, Math.max(0, left() - 15_000)));
-    await page.evaluate(() => (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready).catch(() => {});
+    await within(page.evaluate(() => (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready), 3000);
 
     const wall = await page.evaluate(() => {
       const t = (document.title || "").toLowerCase(), body = (document.body?.innerText || "").slice(0, 2000).toLowerCase();
@@ -258,12 +296,11 @@ export async function capture(o: CaptureOptions, signal?: AbortSignal) {
     const title = (await page.title().catch(() => "")).slice(0, 200);
     return { buffer: buf, contentType: type, width, height, notes, ms: Date.now() - t0, finalUrl: page.url(), title, status, pageHeight };
   } catch (e) {
-    if (signal?.aborted) throw new CaptureError("UNKNOWN", "Capture cancelled.", 499);
-    const ce = mapError(e);
-    // A crashed or wedged browser must never be reused by the next request.
-    if (ce.code === "MEMORY" || ce.code === "UNKNOWN") await discardBrowser();
-    throw ce;
+    if (expired) throw new CaptureError("TIMEOUT", "The page took longer than the time limit to render. Try viewport mode, 'DOM ready' wait mode or a shorter extra wait.", 504);
+    throw e;
   } finally {
-    await ctx?.close().catch(() => {});
+    clearTimeout(deadline);
+    signal?.removeEventListener("abort", onAbort);
+    if (browser) await close(browser);
   }
 }

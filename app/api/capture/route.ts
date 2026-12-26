@@ -53,6 +53,7 @@ export async function POST(req: Request) {
       },
     });
   } catch (e) {
+    if (!(e instanceof CaptureError)) console.error("[wsnap] unexpected route error:", e);
     const ce = e instanceof CaptureError ? e : new CaptureError("UNKNOWN", "The screenshot couldn't be completed.", 500);
     return err(ce.code, ce.message, ce.status);
   } finally { active--; }

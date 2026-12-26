@@ -52,7 +52,7 @@ async function captureOnce(payload: Settings, signal: AbortSignal) {
     if (j?.error) throw j.error;
     throw { code: "TIMEOUT", message: res.status === 504 || res.status === 502
       ? "The server stopped waiting for this page (free-tier time limit). Try viewport mode or 'DOM ready' wait mode."
-      : "The server couldn't complete the capture. Please try again." } satisfies Err;
+      : `The server couldn't complete the capture (HTTP ${res.status}). Check the function logs for details.` } satisfies Err;
   }
   const blob = await res.blob();
   const width = Number(res.headers.get("X-Image-Width")), height = Number(res.headers.get("X-Image-Height"));

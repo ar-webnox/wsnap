@@ -94,3 +94,26 @@ test("navigation timeout is reported as TIMEOUT", async () => {
   await assert.rejects(() => capture({ ...base0, url: `http://127.0.0.1:${slow.address().port}/`, waitUntil: "domcontentloaded" }), (e) => e.code === "TIMEOUT");
   slow.closeAllConnections?.(); slow.close();
 });
+
+test("sandboxed page (no page timers) still captures in full-page mode", async () => {
+  const srv = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html", "content-security-policy": "sandbox" }); res.end("<body style='height:2000px'>sandboxed</body>"); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const r = await capture({ ...base0, mode: "full", lazyLoad: true, hideCookieBanners: true, url: `http://127.0.0.1:${srv.address().port}/` });
+    assert.equal(r.height, 2016);
+    assert.ok(r.ms < 25_000);
+  } finally { srv.close(); }
+});
+
+test("serverless Chromium: consecutive captures all succeed", { skip: process.platform !== "linux" || process.arch !== "x64" }, async () => {
+  const srv = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<body>hello</body>"); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const saved = { ...process.env };
+  Object.assign(process.env, { VERCEL: "1", AWS_LAMBDA_JS_RUNTIME: "nodejs22.x" });
+  try {
+    for (let i = 0; i < 6; i++) {
+      const r = await capture({ ...base0, mode: i % 2 ? "full" : "viewport", url: `http://127.0.0.1:${srv.address().port}/` });
+      assert.equal(r.width, 800);
+    }
+  } finally { process.env = saved; srv.close(); }
+});
