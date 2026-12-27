@@ -91,17 +91,20 @@ async function dismissCookies(page: Page) {
   await page.waitForTimeout(350);
 }
 
-async function loadLazyContent(page: Page, maxMs: number) {
-  await page.evaluate(async (budget) => {
-    document.querySelectorAll("img[loading=lazy]").forEach((i) => ((i as HTMLImageElement).loading = "eager"));
-    const t0 = Date.now(), step = Math.max(400, Math.floor(innerHeight * 0.8));
+async function loadLazyContent(page: Page, maxMs: number, maxY: number) {
+  await page.evaluate(async ({ budget, limit }) => {
+    const eager = () => document.querySelectorAll("img[loading=lazy], iframe[loading=lazy]").forEach((i) => i.setAttribute("loading", "eager"));
+    const t0 = Date.now(), step = Math.max(400, Math.floor(innerHeight * 0.9));
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    for (let y = 0; y < document.documentElement.scrollHeight && y < 40_000 && Date.now() - t0 < budget; y += step) {
-      scrollTo(0, y); await sleep(130);
+    eager();
+    // scrollHeight is re-read each step, so content appended while scrolling is visited too (up to the capture cap).
+    for (let y = 0; y < document.documentElement.scrollHeight && y < limit && Date.now() - t0 < budget; y += step) {
+      scrollTo({ top: y, behavior: "instant" }); await sleep(90);
     }
-    scrollTo(0, document.documentElement.scrollHeight); await sleep(250);
-    scrollTo(0, 0); await sleep(250);
-  }, maxMs).catch(() => {});
+    eager();
+    await sleep(250);
+    scrollTo({ top: 0, behavior: "instant" }); await sleep(250);
+  }, { budget: maxMs, limit: maxY }).catch(() => {});
 }
 
 async function waitForImages(page: Page, ms: number) {
@@ -126,25 +129,58 @@ async function adjustFixed(page: Page, mode: "static" | "hide") {
   }, mode).catch(() => {});
 }
 
-async function encode(png: Buffer, format: ImageFormat, quality: number, notes: string[]): Promise<{ buf: Buffer; type: string }> {
+interface Raster { data: Buffer; width: number; height: number; channels: 4 }
+
+/**
+ * Screenshots a tall page in slices and joins the raw pixels. Each slice is clipped from the same unscrolled
+ * layout, so fixed headers appear once and there are no seams. Slice heights land on whole device pixels.
+ */
+async function stitch(page: Page, vw: number, h: number, eff: number, transparent: boolean, tilePx: number, left: () => number, notes: string[]): Promise<Raster> {
+  let k = 1;
+  while (k < 200 && Math.abs(k * eff - Math.round(k * eff)) > 1e-6) k++;
+  const tile = Math.max(k, Math.floor(tilePx / eff / k) * k);
+  const H = Math.round(h * eff);
+  let data: Buffer | null = null, width = 0, filled = 0;
+  for (let y = 0; y < h; y += tile) {
+    if (data && left() < 20_000) {
+      notes.push(`Time ran short, so only the first ${y.toLocaleString("en-US")} CSS px were captured. Try a 1× scale factor or a smaller width.`);
+      break;
+    }
+    const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y, width: vw, height: Math.min(tile, h - y) }, omitBackground: transparent, animations: "disabled", timeout: Math.max(5000, Math.min(30_000, left() - 5000)) });
+    const part = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    if (!data) { width = part.info.width; data = Buffer.alloc(width * H * 4); }
+    const top = Math.round(y * eff), rows = Math.min(part.info.height, H - top), line = Math.min(width, part.info.width) * 4;
+    for (let r = 0; r < rows; r++) part.data.copy(data, (top + r) * width * 4, r * part.info.width * 4, r * part.info.width * 4 + line);
+    filled = top + rows;
+  }
+  return { data: data!.subarray(0, width * filled * 4), width, height: filled, channels: 4 };
+}
+
+async function encode(src: Buffer | Raster, format: ImageFormat, quality: number, notes: string[]): Promise<{ buf: Buffer; type: string }> {
   const fits = (b: Buffer) => b.length <= LIMITS.maxOutputBytes;
+  const input = () => Buffer.isBuffer(src)
+    ? sharp(src, { limitInputPixels: false })
+    : sharp(src.data, { raw: { width: src.width, height: src.height, channels: src.channels }, limitInputPixels: false });
+  const tooLarge = () => new CaptureError("TOO_LARGE", "This capture is too large to deliver, even after compression. Use JPEG, a lower scale factor or viewport mode.", 413);
   if (format === "png") {
-    if (fits(png)) return { buf: png, type: "image/png" };
-    const smaller = await sharp(png, { limitInputPixels: false }).png({ compressionLevel: 9, effort: 8 }).toBuffer();
-    if (fits(smaller)) { notes.push("PNG was recompressed (lossless) to fit the download size limit."); return { buf: smaller, type: "image/png" }; }
-    throw new CaptureError("TOO_LARGE", "The PNG is too large to download from the free hosting tier (4.5 MB limit). Choose WebP or JPEG, lower the scale factor or use viewport mode.", 413);
+    if (Buffer.isBuffer(src) && fits(src)) return { buf: src, type: "image/png" };
+    for (const compressionLevel of [6, 9]) {
+      const buf = await input().png({ compressionLevel }).toBuffer();
+      if (fits(buf)) return { buf, type: "image/png" };
+    }
+    throw tooLarge();
   }
   for (let q = quality; q >= 40; q -= 10) {
-    const img = sharp(png, { limitInputPixels: false });
+    const img = input();
     const buf = format === "jpeg"
-      ? await img.flatten({ background: "#ffffff" }).jpeg({ quality: q, mozjpeg: true, chromaSubsampling: q >= 90 ? "4:4:4" : "4:2:0" }).toBuffer()
-      : await img.webp({ quality: q, effort: 4 }).toBuffer();
+      ? await img.flatten({ background: "#ffffff" }).jpeg({ quality: q, mozjpeg: (Buffer.isBuffer(src) || src.height < 16_000), chromaSubsampling: q >= 90 ? "4:4:4" : "4:2:0" }).toBuffer()
+      : await img.webp({ quality: q, effort: 3 }).toBuffer();
     if (fits(buf)) {
       if (q < quality) notes.push(`Quality was lowered from ${quality} to ${q} to fit the download size limit.`);
       return { buf, type: format === "jpeg" ? "image/jpeg" : "image/webp" };
     }
   }
-  throw new CaptureError("TOO_LARGE", "This capture is too large to download from the free hosting tier (4.5 MB limit), even at reduced quality. Use viewport mode or a lower scale factor.", 413);
+  throw tooLarge();
 }
 
 const CRASHED = /Target (page, context or browser )?(has been )?closed|Target closed|Browser closed|has been disconnected|Page crashed|Target crashed|Protocol error/i;
@@ -155,7 +191,7 @@ export async function capture(o: CaptureOptions, signal?: AbortSignal) {
   const t0 = Date.now();
   for (let attempt = 1; ; attempt++) {
     try {
-      const r = await captureAttempt(o, t0, signal);
+      const r = await captureAttempt(o, t0, signal, attempt === 1 ? LIMITS.tilePixels : LIMITS.tilePixels / 2);
       return { ...r, ms: Date.now() - t0 };
     } catch (e) {
       if (signal?.aborted) throw new CaptureError("UNKNOWN", "Capture cancelled.", 499);
@@ -167,7 +203,7 @@ export async function capture(o: CaptureOptions, signal?: AbortSignal) {
   }
 }
 
-async function captureAttempt(o: CaptureOptions, t0: number, signal?: AbortSignal) {
+async function captureAttempt(o: CaptureOptions, t0: number, signal: AbortSignal | undefined, tilePx: number) {
   const left = () => LIMITS.totalBudgetMs - (Date.now() - t0);
   const notes: string[] = [];
   let browser: Browser | undefined;
@@ -240,10 +276,18 @@ async function captureAttempt(o: CaptureOptions, t0: number, signal?: AbortSigna
 
     if (o.waitUntil === "networkidle") await page.waitForLoadState("networkidle", { timeout: Math.min(8000, Math.max(1000, left() - 20_000)) }).catch(() => notes.push("The page never became fully idle; captured after the wait limit."));
     if (o.hideCookieBanners) await within(dismissCookies(page), 3000);
-    const lazyMs = Math.min(9000, Math.max(0, left() - 20_000));
-    if (o.mode === "full" && o.lazyLoad) await within(loadLazyContent(page, lazyMs), lazyMs + 1500);
-    const imgMs = Math.min(4000, Math.max(0, left() - 18_000));
-    if (o.mode === "full" && o.lazyLoad) await within(waitForImages(page, imgMs), imgMs + 500);
+    // Tallest page (CSS px) that the format and memory limits allow at this size.
+    const side = o.format === "webp" ? LIMITS.maxWebpSide : LIMITS.maxBitmapSide;
+    const cap = Math.floor(Math.min(side / eff, LIMITS.maxPixels / (vw * eff * eff)));
+    // Off-screen sections using content-visibility would otherwise be captured blank.
+    if (o.mode === "full") await within(page.addStyleTag({ content: "*{content-visibility:visible!important}" }), 3000);
+    const lazyMs = Math.min(35_000, Math.max(0, left() - 70_000));
+    // Sandboxed documents never fire page timers, so scrolling would only burn the whole budget.
+    let timers = false;
+    if (o.mode === "full" && o.lazyLoad) await within(page.evaluate(() => new Promise((r) => setTimeout(r, 20))).then(() => { timers = true; }), 2000);
+    if (timers) await within(loadLazyContent(page, lazyMs, cap), lazyMs + 2000);
+    const imgMs = Math.min(10_000, Math.max(0, left() - 18_000));
+    if (timers) await within(waitForImages(page, imgMs), imgMs + 500);
     if (o.mode === "full" && o.fixed !== "keep") await adjustFixed(page, o.fixed);
     if (o.waitMs > 0) await page.waitForTimeout(Math.min(o.waitMs, Math.max(0, left() - 15_000)));
     await within(page.evaluate(() => (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready), 3000);
@@ -273,28 +317,30 @@ async function captureAttempt(o: CaptureOptions, t0: number, signal?: AbortSigna
     if (!probe.visible) notes.push("The page rendered almost no visible content. It may need JavaScript that was blocked, require a sign-in or reject automated browsers.");
     if (o.colorScheme === "dark" && !probe.darkAware) notes.push("This site doesn't appear to define a dark theme, so Dark mode may have no effect. Sites that only offer a manual theme toggle can't be switched automatically.");
 
-    let png: Buffer;
+    let image: Buffer | Raster;
+    let width: number, height: number;
     let pageHeight: number | null = null;
-    const shotTimeout = Math.max(5000, left() - 3000);
+    const shotTimeout = Math.max(5000, Math.min(45_000, left() - 3000));
+    const sized = (png: Buffer) => { width = png.readUInt32BE(16); height = png.readUInt32BE(20); return png; };
     if (o.mode === "full") {
       const pageH = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0));
       pageHeight = pageH;
-      const cap = Math.floor(Math.min(LIMITS.maxBitmapSide / eff, LIMITS.maxPixels / (vw * eff * eff)));
       const h = Math.max(vh, Math.min(pageH, cap));
-      if (pageH > cap) notes.push(`This page is ${pageH.toLocaleString()} CSS px tall. Only the first ${cap.toLocaleString()} px fit within the size limit. Use a lower scale factor, a smaller zoom or capture it in Viewport mode for a specific section.`);
-      png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width: vw, height: h }, omitBackground: o.transparent, animations: "disabled", timeout: shotTimeout });
+      if (pageH > cap) notes.push(`This page is ${pageH.toLocaleString("en-US")} CSS px tall. Only the first ${cap.toLocaleString("en-US")} px fit within the ${o.format === "webp" ? "WebP format" : "size"} limit. ${o.format === "webp" ? "Choose PNG or JPEG for more." : "Use a lower scale factor or a smaller zoom for more."}`);
+      if (h * eff <= tilePx) image = sized(await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width: vw, height: h }, omitBackground: o.transparent, animations: "disabled", timeout: shotTimeout }));
+      else { image = await stitch(page, vw, h, eff, o.transparent, tilePx, left, notes); ({ width, height } = image); }
     } else {
       if (vw * vh * eff * eff > LIMITS.maxPixels) throw new CaptureError("MEMORY", "That resolution and scale factor is too large. Lower the scale factor.", 413);
-      png = await page.screenshot({ type: "png", omitBackground: o.transparent, animations: "disabled", timeout: shotTimeout });
+      let png = await page.screenshot({ type: "png", omitBackground: o.transparent, animations: "disabled", timeout: shotTimeout });
       const wantH = o.height * o.scale;
       if (png.readUInt32BE(20) > wantH) png = await sharp(png).extract({ left: 0, top: 0, width: Math.min(png.readUInt32BE(16), o.width * o.scale), height: wantH }).png().toBuffer();
+      image = sized(png);
     }
     if (o.transparent && o.format !== "png") notes.push("Transparent backgrounds are only supported in PNG; JPEG uses white and WebP keeps transparency.");
 
-    const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-    const { buf, type } = await encode(png, o.format, o.quality, notes);
+    const { buf, type } = await encode(image, o.format, o.quality, notes);
     const title = (await page.title().catch(() => "")).slice(0, 200);
-    return { buffer: buf, contentType: type, width, height, notes, ms: Date.now() - t0, finalUrl: page.url(), title, status, pageHeight };
+    return { buffer: buf, contentType: type, width: width!, height: height!, notes, ms: Date.now() - t0, finalUrl: page.url(), title, status, pageHeight };
   } catch (e) {
     if (expired) throw new CaptureError("TIMEOUT", "The page took longer than the time limit to render. Try viewport mode, 'DOM ready' wait mode or a shorter extra wait.", 504);
     throw e;

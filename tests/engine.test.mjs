@@ -117,3 +117,39 @@ test("serverless Chromium: consecutive captures all succeed", { skip: process.pl
     }
   } finally { process.env = saved; srv.close(); }
 });
+
+// Each 100px band encodes its own index in its colour, so a gap, repeat or shift anywhere is detectable.
+for (const [label, env, opts] of [
+  ["1x", {}, { scale: 1, zoom: 100 }],
+  ["1.25x zoom, serverless Chromium", { VERCEL: "1", AWS_LAMBDA_JS_RUNTIME: "nodejs22.x" }, { scale: 1, zoom: 125 }],
+]) test(`tiled full page (${label}): exact stitching far beyond one surface`, { skip: env.VERCEL && (process.platform !== "linux" || process.arch !== "x64") }, async () => {
+  const bands = 300;
+  const html = `<body style="margin:0"><div style="position:fixed;top:0;left:0;width:40px;height:20px;background:#fff"></div>` +
+    Array.from({ length: bands }, (_, i) => `<div style="height:100px;background:rgb(${i % 256},${Math.floor(i / 256) * 40},128)"></div>`).join("");
+  const srv = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end(html); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const saved = { ...process.env }; Object.assign(process.env, env);
+  try {
+    const r = await capture({ ...base0, ...opts, mode: "full", format: "png", fixed: "keep", url: `http://127.0.0.1:${srv.address().port}/` });
+    const eff = opts.zoom / 100;
+    assert.ok(Math.abs(r.height - bands * 100 * eff) <= 2, `height ${r.height}`);
+    const { data, info } = await sharp(r.buffer).raw().toBuffer({ resolveWithObject: true });
+    for (let i = 1; i < bands; i++) {
+      const at = (Math.floor((i * 100 + 50) * eff) * info.width + Math.floor(info.width / 2)) * info.channels;
+      assert.deepEqual([data[at], data[at + 1]], [i % 256, Math.floor(i / 256) * 40], `band ${i}`);
+    }
+    for (let y = 100; y < r.height; y += 97) assert.notEqual(data[(y * info.width + 10) * info.channels + 2], 255, `fixed header repeated at ${y}`);
+  } finally { process.env = saved; srv.close(); }
+});
+
+test("very tall page: WebP stops at its format limit with a note; JPEG keeps the full height", async () => {
+  const srv = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<body style='margin:0;height:20000px;background:#456'>x"); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${srv.address().port}/`;
+    const w = await capture({ ...base0, mode: "full", format: "webp", url });
+    assert.equal(w.height, 16383); assert.ok(w.notes.some((n) => /WebP format limit/.test(n)));
+    const j = await capture({ ...base0, mode: "full", format: "jpeg", url });
+    assert.equal(j.height, 20000); assert.equal((await sharp(j.buffer).metadata()).height, 20000);
+  } finally { srv.close(); }
+});

@@ -36,11 +36,13 @@ export type ErrorCode =
 export const LIMITS = {
   minW: 240, maxW: 3840, minH: 240, maxH: 4320,
   maxScale: 3, minZoom: 25, maxZoom: 300, maxWaitMs: 10_000,
-  navTimeoutMs: 25_000,
-  totalBudgetMs: 52_000,        // Vercel Hobby functions are capped at 60s
-  maxBitmapSide: 16_000,        // Chromium cannot reliably produce larger images
-  maxPixels: 50_000_000,        // memory guard for the 1GB function
-  maxOutputBytes: 4_200_000,    // Vercel's response body limit is 4.5MB
+  navTimeoutMs: 30_000,
+  totalBudgetMs: 150_000,       // the route allows 180s (Vercel Hobby with Fluid compute allows up to 300s)
+  maxBitmapSide: 60_000,        // full pages are stitched from tiles, so this is no longer Chromium's surface limit
+  maxWebpSide: 16_383,          // hard limit of the WebP format
+  maxPixels: 90_000_000,        // memory guard: 360 MB of raw pixels on a 2 GB function
+  tilePixels: 4_000,            // device pixels per tile
+  maxOutputBytes: 30_000_000,   // the response is streamed, so Vercel's 4.5 MB buffered limit doesn't apply
 } as const;
 
 export interface CaptureResultMeta {

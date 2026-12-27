@@ -4,9 +4,9 @@ import { assertPublicHost, BlockedHostError } from "@/lib/ssrf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // Vercel Hobby maximum
+export const maxDuration = 180; // needs Fluid compute on Vercel Hobby (max 300)
 
-let active = 0; // one capture at a time per instance: bounds memory on the 1 GB function
+let active = 0; // one capture at a time per instance: bounds memory
 
 const err = (code: string, message: string, status: number) =>
   Response.json({ error: { code, message } }, { status, headers: { "Cache-Control": "no-store" } });
@@ -38,7 +38,13 @@ export async function POST(req: Request) {
   active++;
   try {
     const r = await capture(opts, req.signal);
-    return new Response(new Uint8Array(r.buffer), {
+    // Sent in chunks: streamed responses are exempt from the 4.5 MB body limit.
+    const bytes = new Uint8Array(r.buffer);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) { if (sent >= bytes.length) c.close(); else c.enqueue(bytes.subarray(sent, (sent += 262_144))); },
+    });
+    return new Response(body, {
       headers: {
         "Content-Type": r.contentType,
         "Cache-Control": "no-store",

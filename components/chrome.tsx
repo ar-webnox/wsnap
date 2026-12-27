@@ -10,7 +10,7 @@ import { InstallButton } from "./Pwa";
 function Logo() {
   return (
     <a href="#top" className="flex items-center gap-2.5 lg:flex-col" aria-label="WSNAP home">
-      <img src="/icon.svg" alt="" width={36} height={36} className="size-8 rounded-[9px] ring-1 ring-line lg:size-10" />
+      <img src="/icons/v3/icon.svg" alt="" width={36} height={36} className="size-8 rounded-[9px] ring-1 ring-line lg:size-10" />
       <span className="text-[15px] font-bold tracking-[-0.04em] lg:hidden">WSNAP</span>
     </a>
   );

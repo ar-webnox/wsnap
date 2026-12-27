@@ -123,7 +123,7 @@ export default function Studio() {
 
   const persist = useCallback(async (blob: Blob, meta: Omit<store.Entry, "id" | "at" | "thumb" | "bytes">) => {
     try {
-      const entry: store.Entry = { ...meta, id: crypto.randomUUID(), at: Date.now(), bytes: blob.size, thumb: await makeThumb(blob) };
+      const entry: store.Entry = { ...meta, id: crypto.randomUUID(), at: Date.now(), bytes: blob.size, thumb: await makeThumb(blob).catch(() => "") };
       const r = await store.saveEntry(entry, blob);
       setStorageNote(r.ok ? (r.evicted ? `Older captures were removed to stay within browser storage limits (${r.evicted}).` : null) : r.reason ?? null);
       await refresh();
@@ -240,7 +240,7 @@ export default function Studio() {
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
         <div>
           <p className="mb-1 flex items-center gap-2 text-xs font-semibold text-accent"><span aria-hidden className="size-1.5 rounded-full bg-accent" />WSNAP screenshot studio</p>
-          <h1 className="text-balance text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] sm:text-4xl">Any website, <span className="text-muted">framed exactly.</span></h1>
+          <h1 className="text-balance text-2xl font-semibold leading-tight tracking-[-0.035em] sm:text-3xl">Any website, <span className="text-muted">framed exactly.</span></h1>
         </div>
         <p className="max-w-sm text-pretty text-sm leading-relaxed text-muted">Real-browser screenshots at any viewport, full page or visible area. PNG, JPEG or WebP.</p>
       </header>
@@ -381,7 +381,7 @@ export default function Studio() {
                 </div>
                 <p className="mt-5 text-base font-semibold">{progress && progress.n > 1 ? `Capturing ${progress.i} of ${progress.n}` : "Capturing"}</p>
                 <p className="mt-1 truncate text-xs text-muted">{progress?.label}</p>
-                <p className="mt-1 text-xs tabular-nums text-muted">{elapsed}s elapsed{elapsed >= 20 ? ". Still working on a slow page." : ""}</p>
+                <p className="mt-1 text-xs tabular-nums text-muted">{elapsed}s elapsed{elapsed >= 20 ? ". Long pages can take a couple of minutes." : ""}</p>
                 {jobStates.length > 1 ? <>
                   <div role="progressbar" aria-label="Captures finished" aria-valuemin={0} aria-valuemax={jobStates.length} aria-valuenow={jobStates.filter((j) => j.st === "ok" || j.st === "fail").length} className="mt-4 h-1.5 overflow-hidden rounded-full bg-line">
                     <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${(100 * jobStates.filter((j) => j.st === "ok" || j.st === "fail").length) / jobStates.length}%` }} />

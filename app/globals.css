@@ -2,16 +2,16 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f3f3f2; --panel: #ffffff; --soft: #efefed; --line: #e2e2df;
-  --fg: #111113; --muted: #5d5d63; --accent: #c2410c; --on-accent: #ffffff; color-scheme: light;
+  --bg: #f5f4f8; --panel: #ffffff; --soft: #efedf4; --line: #e3e0ea;
+  --fg: #15121f; --muted: #5d5869; --accent: #5b21b6; --accent-solid: #5b21b6; --on-accent: #ffffff; color-scheme: light;
 }
 .dark {
-  --bg: #09090b; --panel: #111113; --soft: #1a1a1d; --line: #28282c;
-  --fg: #f4f4f3; --muted: #a0a0a6; --accent: #ff7a3d; --on-accent: #170a03; color-scheme: dark;
+  --bg: #09090b; --panel: #111015; --soft: #1a1821; --line: #292633;
+  --fg: #f4f3f7; --muted: #a29eae; --accent: #a78bda; --accent-solid: #4c2a96; --on-accent: #ffffff; color-scheme: dark;
 }
 @theme inline {
   --color-bg: var(--bg); --color-panel: var(--panel); --color-soft: var(--soft);
-  --color-line: var(--line); --color-fg: var(--fg); --color-muted: var(--muted); --color-accent: var(--accent); --color-on-accent: var(--on-accent);
+  --color-line: var(--line); --color-fg: var(--fg); --color-muted: var(--muted); --color-accent: var(--accent); --color-on-accent: var(--on-accent); --color-accent-solid: var(--accent-solid);
   --radius-md: .375rem; --radius-lg: .5rem; --radius-xl: .625rem; --radius-2xl: .875rem;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / .06); --shadow-xl: 0 16px 40px -16px rgb(0 0 0 / .28);
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;

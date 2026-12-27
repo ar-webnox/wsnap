@@ -3,10 +3,10 @@
  * - Pages: network-first, falling back to the cached shell, then /offline.html.
  * - Static assets: cache-first (hashed /_next/static files are immutable).
  * Bump VERSION to invalidate old caches. */
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL = `wsnap-shell-${VERSION}`;
 const ASSETS = `wsnap-assets-${VERSION}`;
-const PRECACHE = ["/", "/offline.html", "/manifest.webmanifest", "/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
+const PRECACHE = ["/", "/offline.html", "/manifest.webmanifest", "/icons/v3/icon.svg", "/icons/v3/icon-192.png", "/icons/v3/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -57,14 +57,17 @@ self.addEventListener("fetch", (event) => {
   if (/\.(?:js|css|woff2?|png|jpg|jpeg|webp|svg|ico|webmanifest)$/.test(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(ASSETS);
-      const hit = await cache.match(req);
-      if (hit) {
-        // Stale-while-revalidate for non-hashed files (icons, manifest); hashed files never change.
-        if (!url.pathname.startsWith("/_next/static/")) fetch(req).then((r) => r.ok && cache.put(req, r)).catch(() => {});
-        return hit;
+      // Only content-hashed files are cache-first. Icons and the manifest keep their URL between edits,
+      // so they are fetched from the network first and the cache is just the offline fallback.
+      if (url.pathname.startsWith("/_next/static/")) {
+        const hit = await cache.match(req);
+        if (hit) return hit;
       }
-      try { const res = await fetch(req); if (res.ok) cache.put(req, res.clone()); return res; }
-      catch { const shell = await caches.open(SHELL); return (await shell.match(req)) || Response.error(); }
+      try {
+        const res = await fetch(req, url.pathname.startsWith("/_next/static/") ? undefined : { cache: "no-cache" });
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      } catch { return (await caches.match(req)) || Response.error(); }
     })());
   }
 });
