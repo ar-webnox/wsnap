@@ -15,10 +15,10 @@ export const metadata: Metadata = {
   title: "WSNAP | Website Screenshot Studio",
   description: "Capture pixel-accurate full-page or viewport screenshots of any public website. Free, private, no sign-up.",
   applicationName: "WSNAP",
-  appleWebApp: { capable: true, title: "WSNAP", statusBarStyle: "black", startupImage: SPLASH.map(([w, h, r]) => ({ url: `/splash/v3/splash-${w}x${h}.png`, media: `(device-width: ${w / r}px) and (device-height: ${h / r}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)` })) },
+  appleWebApp: { capable: true, title: "WSNAP", statusBarStyle: "black", startupImage: SPLASH.map(([w, h, r]) => ({ url: `/splash/v4/splash-${w}x${h}.png`, media: `(device-width: ${w / r}px) and (device-height: ${h / r}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: portrait)` })) },
   formatDetection: { telephone: false },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ color: "#f3f3f2", media: "(prefers-color-scheme: light)" }, { color: "#09090b", media: "(prefers-color-scheme: dark)" }] };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ color: "#edebe4", media: "(prefers-color-scheme: light)" }, { color: "#0d0f0e", media: "(prefers-color-scheme: dark)" }] };
 
 const themeScript = `(function(){try{var t=localStorage.getItem('wsnap:theme')||'dark';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){document.documentElement.classList.add('dark')}})()`;
 

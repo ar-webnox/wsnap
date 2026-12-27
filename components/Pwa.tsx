@@ -79,14 +79,14 @@ export function InstallButton() {
     <>
       <button type="button" onClick={click} title="Install WSNAP as an app" aria-label="Install WSNAP app"
         className="navlink">
-        <Download className="size-[18px]" /><span className="max-lg:sr-only">Install</span>
+        <Download className="size-[18px]" /><span className="navlabel">Install</span>
       </button>
       {/* Portaled to <body>: the nav uses backdrop-blur, which would otherwise trap fixed-position overlays inside the header. */}
       {help && createPortal(
         <div className="fixed inset-0 z-40 grid place-items-end bg-black/50 p-0 sm:place-items-center sm:p-4" onClick={() => setHelp(false)}>
           <div role="dialog" aria-modal="true" aria-label="Install WSNAP" onClick={(e) => e.stopPropagation()} className="rise w-full max-w-md rounded-t-2xl border border-line bg-panel p-5 shadow-2xl sm:rounded-2xl">
             <div className="mb-3 flex items-center gap-3">
-              <img src="/icons/v3/icon-96.png" alt="" width={44} height={44} className="size-11 rounded-xl" />
+              <img src="/icons/v4/icon-96.png" alt="" width={44} height={44} className="size-11 rounded-xl" />
               <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">Install WSNAP</h2><p className="text-xs text-muted">Opens like an app, with its own window and icon.</p></div>
               <button aria-label="Close" className="grid size-9 place-items-center rounded-lg hover:bg-soft" onClick={() => setHelp(false)}><X className="size-4" /></button>
             </div>

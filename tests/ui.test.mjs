@@ -239,7 +239,7 @@ const swReady = (page) => page.evaluate(() => navigator.serviceWorker.ready.then
 
 test("PWA manifest: identity, display, colors, icon set, shortcuts and screenshots are valid and every referenced file exists with the declared size", async () => {
   const m = JSON.parse(JSON.stringify(manifest()));
-  assert.deepEqual([m.name, m.short_name, m.display, m.background_color, m.theme_color, m.scope, m.id], ["WSNAP", "WSNAP", "standalone", "#09090b", "#09090b", "/", "/"]);
+  assert.deepEqual([m.name, m.short_name, m.display, m.background_color, m.theme_color, m.scope, m.id], ["WSNAP", "WSNAP", "standalone", "#0d0f0e", "#0d0f0e", "/", "/"]);
   assert.match(m.start_url, /^\/(\?|$)/); assert.equal(m.prefer_related_applications, false);
   const purposes = (s) => m.icons.filter((i) => i.sizes === s).map((i) => i.purpose);
   assert.ok(purposes("192x192").includes("any") && purposes("192x192").includes("maskable"), "192 any + maskable");
@@ -250,9 +250,9 @@ test("PWA manifest: identity, display, colors, icon set, shortcuts and screensho
   for (const i of m.icons.filter((i) => i.purpose === "maskable")) {   // maskable: opaque full-bleed brand background, glyph inside the 80% safe zone
     const { data, info } = await sharp(pub(i.src)).raw().toBuffer({ resolveWithObject: true });
     const at = (x, y) => [...data.slice((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 4)];
-    for (const [x, y] of [[0, 0], [info.width - 1, 0], [0, info.height - 1], [info.width - 1, info.height - 1]]) assert.deepEqual(at(x, y).slice(0, 3), [59, 26, 143], `${i.src} corner bg`), assert.equal(at(x, y)[3], 255);
+    for (const [x, y] of [[0, 0], [info.width - 1, 0], [0, info.height - 1], [info.width - 1, info.height - 1]]) assert.deepEqual(at(x, y).slice(0, 3), [17, 19, 18], `${i.src} corner bg`), assert.equal(at(x, y)[3], 255);
     const edge = Math.round(info.width * 0.1); let lit = 0;      // outer 10% ring must contain only the background
-    for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) if ((x < edge || y < edge || x >= info.width - edge || y >= info.height - edge) && Math.abs(at(x, y)[0] - 59) > 12) lit++;
+    for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) if ((x < edge || y < edge || x >= info.width - edge || y >= info.height - edge) && Math.abs(at(x, y)[0] - 17) > 12) lit++;
     assert.equal(lit, 0, `${i.src} glyph stays inside the safe zone`);
   }
   for (const i of m.icons.filter((i) => i.purpose === "any" && i.type === "image/png" && parseInt(i.sizes) >= 96)) {
@@ -266,7 +266,7 @@ test("PWA manifest: identity, display, colors, icon set, shortcuts and screensho
   const layout = readFileSync(`${process.cwd()}/app/layout.tsx`, "utf8");
   const splash = [...layout.match(/const SPLASH = (\[\[.*?\]\]) as const/s)[1].matchAll(/\[(\d+), (\d+), (\d)\]/g)];
   assert.equal(splash.length, 14);
-  for (const [, w, h] of splash) assert.deepEqual(await readPng(`/splash/v3/splash-${w}x${h}.png`), [Number(w), Number(h), "png"]);
+  for (const [, w, h] of splash) assert.deepEqual(await readPng(`/splash/v4/splash-${w}x${h}.png`), [Number(w), Number(h), "png"]);
   assert.match(layout, /appleWebApp: \{ capable: true, title: "WSNAP"/); assert.match(layout, /applicationName: "WSNAP"/);
   assert.match(readFileSync(`${process.cwd()}/next.config.mjs`, "utf8"), /Service-Worker-Allowed/);
 });
@@ -329,7 +329,7 @@ test("install UX: iOS and macOS Safari get a clear Add to Home Screen / Add to D
   const b = i.page.getByRole("button", { name: "Install WSNAP app" }); await b.waitFor(); await b.click();
   const dlg = i.page.getByRole("dialog", { name: "Install WSNAP" }); await dlg.waitFor();
   assert.match(await dlg.innerText(), /Share[\s\S]*Add to Home Screen[\s\S]*Add/);
-  assert.ok((await dlg.locator("img").getAttribute("src")).includes("/icons/v3/icon-96.png"));
+  assert.ok((await dlg.locator("img").getAttribute("src")).includes("/icons/v4/icon-96.png"));
   assert.ok(await i.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no overflow");
   const overlay = await dlg.evaluate((d) => { const r = d.parentElement.getBoundingClientRect(); return { parentIsBody: d.parentElement.parentElement === document.body, x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight }; });
   assert.deepEqual([overlay.parentIsBody, overlay.x, overlay.y, overlay.w, overlay.h], [true, 0, 0, overlay.vw, overlay.vh], "dialog overlay covers the whole viewport (not trapped in the header)");

@@ -1,7 +1,7 @@
 "use client";
 import { useShortcut, useBindings, hint } from "./Shortcuts";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Expand, Loader2, Maximize2, Minimize2, RefreshCw, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Copy, Download, Expand, Loader2, Maximize2, Minimize2, RefreshCw, ZoomIn, ZoomOut, Scan } from "lucide-react";
 import type { ImageFormat } from "@/lib/types";
 import { buildFilename, convertBlob, formatBytes } from "@/lib/export";
 import { btnGhost, btnPrimary } from "./ui";
@@ -15,16 +15,16 @@ const STEPS = [10, 25, 50, 75, 100, 150, 200, 300, 400];
 const ico = "grid size-10 place-items-center rounded-lg border border-line bg-panel text-muted transition hover:bg-soft hover:text-fg disabled:opacity-40";
 
 function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }) {
-  const [zoom, setZoom] = useState<"fit" | number>("fit");
+  const [zoom, setZoom] = useState<"fit" | "screen" | number>("fit");
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<ImageFormat | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const canCopy = typeof window !== "undefined" && "ClipboardItem" in window;
 
-  const pct = zoom === "fit" ? null : zoom;
+  const pct = typeof zoom === "number" ? zoom : null;
   const step = useCallback((dir: 1 | -1) => setZoom((z) => {
-    const cur = z === "fit" ? Math.min(100, Math.floor((boxRef.current?.clientWidth ?? r.width) / r.width * 100)) : z;
+    const cur = typeof z !== "number" ? Math.min(100, Math.floor((boxRef.current?.clientWidth ?? r.width) / r.width * 100)) : z;
     const next = dir > 0 ? STEPS.find((s) => s > cur) : [...STEPS].reverse().find((s) => s < cur);
     return next ?? cur;
   }), [r.width]);
@@ -78,19 +78,20 @@ function PreviewImpl({ r, onError }: { r: Result; onError: (m: string) => void }
         </div>
         <div className="flex items-center gap-1.5" role="toolbar" aria-label="Zoom">
           <button className={ico} onClick={() => step(-1)} title={hint("Zoom out", keys.zoomOut)} aria-label="Zoom out"><ZoomOut className="size-4" /></button>
-          <span className="w-12 text-center text-[13px] tabular-nums text-muted">{pct ? `${pct}%` : "Fit"}</span>
+          <span className="num w-12 text-center text-xs text-muted">{pct ? `${pct}%` : zoom === "screen" ? "All" : "Fit"}</span>
           <button className={ico} onClick={() => step(1)} title={hint("Zoom in", keys.zoomIn)} aria-label="Zoom in"><ZoomIn className="size-4" /></button>
           <button className={ico} onClick={() => setZoom(zoom === "fit" ? 100 : "fit")} title={zoom === "fit" ? hint("Actual size", keys.zoomActual) : hint("Fit to width", keys.zoomFit)} aria-label="Toggle fit or actual size">
             {zoom === "fit" ? <Maximize2 className="size-4" /> : <Minimize2 className="size-4" />}
           </button>
+          <button className={ico} onClick={() => setZoom(zoom === "screen" ? "fit" : "screen")} aria-pressed={zoom === "screen"} title="Fit whole image on screen" aria-label="Fit whole image"><Scan className="size-4" /></button>
           <button className={ico} onClick={toggleFull} title={hint("Fullscreen", keys.fullscreen)} aria-label="Fullscreen preview"><Expand className="size-4" /></button>
         </div>
       </div>
       <div ref={boxRef} className={`checker overflow-auto overscroll-contain p-3 sm:p-5 ${full ? "h-[calc(100dvh-8rem)]" : "max-h-[72vh] min-h-[16rem] md:max-h-none md:flex-1"}`} style={{ contain: "content" }} tabIndex={0} aria-label="Screenshot preview, scrollable">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={r.src} alt={`Screenshot of ${r.title}`} width={r.width} height={r.height} decoding="async"
-          className="mx-auto block h-auto max-w-none rounded-sm bg-white shadow-lg ring-1 ring-line"
-          style={zoom === "fit" ? { width: "100%", maxWidth: r.width } : { width: (r.width * zoom) / 100, imageRendering: zoom > 100 ? "pixelated" : "auto" }} />
+          className="mx-auto block max-w-none rounded-sm bg-white shadow-lg ring-1 ring-line"
+          style={zoom === "screen" ? { maxWidth: "100%", maxHeight: Math.max(160, (boxRef.current?.clientHeight ?? 400) - 44) } : zoom === "fit" ? { width: "100%", maxWidth: r.width } : { width: (r.width * zoom) / 100, imageRendering: zoom > 100 ? "pixelated" : "auto" }} />
       </div>
       <details className="group border-t border-line text-[13px]">
         <summary className="flex h-11 cursor-pointer list-none items-center justify-between px-3 font-medium sm:px-4">Capture details<span className="text-muted transition group-open:rotate-45">+</span></summary>

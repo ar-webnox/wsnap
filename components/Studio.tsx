@@ -36,15 +36,32 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r, j) => {
 });
 
 // The server renders one page at a time; if it is still finishing a previous job, wait and retry.
-async function captureOne(payload: Settings, signal: AbortSignal, attempt = 0): Promise<Awaited<ReturnType<typeof captureOnce>>> {
-  try { return await captureOnce(payload, signal); }
+type OnBytes = (got: number, total: number) => void;
+
+/** Reads the streamed image, reporting the bytes that have really arrived. */
+async function readImage(res: Response, onBytes: OnBytes): Promise<Blob> {
+  const total = Number(res.headers.get("x-image-bytes")) || 0;
+  if (!res.body) return res.blob();
+  const reader = res.body.getReader(), parts: BlobPart[] = [];
+  let got = 0;
+  onBytes(0, total);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value as BlobPart); got += value.length; onBytes(got, total);
+  }
+  return new Blob(parts, { type: res.headers.get("content-type") ?? "" });
+}
+
+async function captureOne(payload: Settings, signal: AbortSignal, onBytes: OnBytes, attempt = 0): Promise<Awaited<ReturnType<typeof captureOnce>>> {
+  try { return await captureOnce(payload, signal, onBytes); }
   catch (e) {
-    if ((e as Err)?.code === "BUSY" && attempt < 4) { await sleep(2500, signal); return captureOne(payload, signal, attempt + 1); }
+    if ((e as Err)?.code === "BUSY" && attempt < 4) { await sleep(2500, signal); return captureOne(payload, signal, onBytes, attempt + 1); }
     throw e;
   }
 }
 
-async function captureOnce(payload: Settings, signal: AbortSignal) {
+async function captureOnce(payload: Settings, signal: AbortSignal, onBytes: OnBytes) {
   const res = await fetch("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal });
   if (!res.ok) {
     let j: { error?: Err } | null = null;
@@ -54,7 +71,7 @@ async function captureOnce(payload: Settings, signal: AbortSignal) {
       ? "The server stopped waiting for this page (free-tier time limit). Try viewport mode or 'DOM ready' wait mode."
       : `The server couldn't complete the capture (HTTP ${res.status}). Check the function logs for details.` } satisfies Err;
   }
-  const blob = await res.blob();
+  const blob = await readImage(res, onBytes);
   const width = Number(res.headers.get("X-Image-Width")), height = Number(res.headers.get("X-Image-Height"));
   if (!blob.size || !width || !height) throw { code: "UNKNOWN", message: "The server returned an empty image, so nothing was saved." } satisfies Err;
   let notes: string[] = [];
@@ -160,11 +177,13 @@ export default function Studio() {
       const j = jobs[i];
       setProgress({ i: i + 1, n: jobs.length, label: lab(j) }); mark(i, "run");
       try {
-        const r = await captureOne(j, ac.signal);
+        setTransfer({ step: 0, got: 0, total: 0 });
+        const r = await captureOne(j, ac.signal, (got, total) => setTransfer({ step: 1, got, total }));
         ok++;
         showBlob(r.blob, { width: r.width, height: r.height, format: j.format, url: j.url, title: host(j.url), mode: j.mode, scale: j.scale, quality: j.quality, notes: r.notes, ms: r.ms, info: r.info, zoom: j.zoom, scheme: j.colorScheme, onRegenerate: () => run(j) });
         mark(i, "ok");
         setStatus("loading");
+        setTransfer((t) => ({ ...t, step: 2 }));
         await persist(r.blob, { name: `${host(j.url)} · ${r.width}×${r.height}`, url: j.url, width: r.width, height: r.height, format: j.format, settings: j });
       } catch (e) {
         if ((e as Error)?.name === "AbortError") break;
@@ -222,6 +241,7 @@ export default function Studio() {
   const extraActive = extra.filter((d) => sizeKey({ ...EXTRA_SIZES[d], device: d }) !== primaryKey);
   const changed = [s.scale !== 1, s.zoom !== 100, s.colorScheme !== "auto", s.waitUntil !== "load", s.waitMs !== 1000, !!s.userAgent?.trim(), s.fixed !== "keep", !s.lazyLoad, !s.hideCookieBanners, s.transparent].filter(Boolean).length;
   const { keys } = useBindings();
+  const [transfer, setTransfer] = useState<{ step: 0 | 1 | 2; got: number; total: number }>({ step: 0, got: 0, total: 0 });
   useShortcut("generate", () => runRef.current());
   useShortcut("cancel", () => abortRef.current?.abort());
   useShortcut("focusUrl", () => urlRef.current?.focus());
@@ -235,17 +255,17 @@ export default function Studio() {
   const resetAll = () => { setS({ ...DEFAULTS, url: s.url }); setExtra([]); setCustomZoom(false); setActiveId(null); };
 
   return (
-    <main id="top" className="mx-auto max-w-[96rem] px-4 pb-8 pt-4 sm:px-6">
+    <main id="top" className="px-3 pb-6 pt-3 lg:px-4">
       {dragging && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-bg/80 backdrop-blur-sm"><div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-center"><Upload className="mx-auto size-6 text-accent" /><p className="mt-3 text-sm font-medium">Drop an image to preview it</p><p className="text-xs text-muted">PNG, JPEG or WebP · stays in your browser</p></div></div>}
-      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
-        <div>
-          <p className="mb-1 flex items-center gap-2 text-xs font-semibold text-accent"><span aria-hidden className="size-1.5 rounded-full bg-accent" />WSNAP screenshot studio</p>
-          <h1 className="text-balance text-2xl font-semibold leading-tight tracking-[-0.035em] sm:text-3xl">Any website, <span className="text-muted">framed exactly.</span></h1>
-        </div>
-        <p className="max-w-sm text-pretty text-sm leading-relaxed text-muted">Real-browser screenshots at any viewport, full page or visible area. PNG, JPEG or WebP.</p>
+      <div className="flex flex-col lg:h-[calc(100dvh-2.25rem)] lg:min-h-[40rem]">
+      <div className="flex flex-col gap-2 xl:flex-row xl:items-start xl:gap-6">
+      <header className="shrink-0 px-1 xl:w-[20rem]">
+        <h1 className="text-[1.65rem] font-semibold leading-[1.1] sm:text-3xl">Frame the web, <span className="text-accent">precisely.</span></h1>
+        <p className="mt-1.5 text-[13px] text-muted">Real-browser screenshots at any viewport, down to the pixel.</p>
       </header>
 
-      <form id="studio" className="crop mt-5 flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-2 shadow-xl sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
+      <div className="min-w-0 flex-1">
+      <form id="studio" className="flex scroll-mt-20 flex-col gap-2 rounded-2xl border border-line bg-panel p-1.5 shadow-xl focus-within:border-accent sm:flex-row" onSubmit={(e) => { e.preventDefault(); run(); }}>
         <div className="relative flex-1">
           {batch ? (
             <textarea className={`${inputCls} h-32 resize-y py-3 text-[15px]`} placeholder={`One URL per line (up to ${MAX_URLS})\nexample.com\nwikipedia.org`} aria-label="Website URLs" spellCheck={false} autoCapitalize="none" value={batchText} onChange={(e) => setBatchText(e.target.value)} />
@@ -259,17 +279,19 @@ export default function Studio() {
           ? <button type="button" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} onClick={() => { if (Date.now() - startedAt.current > 700) abortRef.current?.abort(); }} title={hint("Cancel this capture", keys.cancel)}><X className="size-4" />Cancel</button>
           : <button type="submit" className={`${btnPrimary} h-12 shrink-0 whitespace-nowrap sm:min-w-56`} title={hint("Generate", keys.generate)}><Camera className="size-4" />{`Generate ${nJobs} screenshot${nJobs > 1 ? "s" : ""}`}</button>}
       </form>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
-      <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-1 text-[13px] text-muted hover:text-fg" aria-pressed={batch} onClick={() => setBatch((b) => !b)}>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
+      <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-1 text-[13px] text-muted hover:text-fg" aria-pressed={batch} onClick={() => setBatch((b) => !b)}>
         <Layers className="size-3.5" />{batch ? "Back to single URL" : "Batch mode: capture several URLs"}
       </button>
-      <p className={`text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
+      <p className={`num text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
         {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
       </p>
       </div>
+      </div>
+      </div>
 
-      <div className="mt-2 grid items-start gap-3 md:grid-cols-[18.5rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <section aria-label="Capture settings" className="sidebar min-w-0 space-y-4 rounded-2xl border border-line bg-panel p-3.5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-4 md:sticky md:top-20 md:h-[clamp(30rem,calc(100dvh-6rem),42rem)] md:overflow-y-auto lg:top-4">
+      <div className="workspace mt-2 flex flex-col-reverse overflow-hidden md:grid md:h-[42rem] md:grid-cols-[18rem_minmax(0,1fr)] lg:h-auto lg:min-h-0 lg:flex-1 xl:grid-cols-[20rem_minmax(0,1fr)]">
+        <section aria-label="Capture settings" className="sidebar min-w-0 space-y-3.5 p-3.5 max-md:border-t max-md:border-line md:min-h-0 md:overflow-y-auto md:border-r md:border-line [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-3.5">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-semibold"><SlidersHorizontal className="size-4 text-accent" />Capture settings</h2>
@@ -291,7 +313,7 @@ export default function Studio() {
                   return (
                     <button key={p.label} type="button" aria-pressed={on} onClick={() => setS((x) => ({ ...x, width: p.w, height: p.h }))}
                       className={`min-h-11 rounded-lg border px-2.5 py-1.5 text-left transition ${on ? "border-accent bg-accent/10" : "border-line hover:bg-soft"}`}>
-                      <span className="block truncate text-[13px] font-medium">{p.label}</span><span className="block text-xs text-muted">{p.w} × {p.h}</span>
+                      <span className="block truncate text-[13px] font-medium">{p.label}</span><span className="num block text-[11px] text-muted">{p.w} × {p.h}</span>
                     </button>);
                 })}
               </div>
@@ -370,16 +392,19 @@ export default function Studio() {
           </details>
         </section>
 
-        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-20 flex-col md:sticky md:top-20 md:h-[clamp(30rem,calc(100dvh-6rem),42rem)] lg:top-4">
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-sm md:min-h-0 md:flex-1 [&>*]:md:min-h-0 [&>*]:md:flex-1">
+        <section ref={previewRef} aria-label="Screenshot preview" aria-live="polite" className="flex min-w-0 scroll-mt-16 flex-col md:min-h-0">
+          <div className="flex flex-col overflow-hidden md:min-h-0 md:flex-1 [&>*]:md:min-h-0 [&>*]:md:flex-1">
             {status === "done" && result ? <Preview r={result} onError={reportError} />
             : loading ? (
               <div className="stage grid h-full min-h-[20rem] place-items-center overflow-auto p-6 text-center"><div className="w-full max-w-xs">
-                <div aria-hidden className="viewfinder relative mx-auto h-32 w-48 rounded-xl border border-line bg-panel shadow-lg">
-                  <div className="space-y-2 p-4"><i className="block h-2 w-1/2 rounded bg-line" /><i className="block h-10 rounded bg-soft" /><i className="block h-2 w-4/5 rounded bg-line" /><i className="block h-2 w-2/3 rounded bg-line" /></div>
-                  <span className="scanline" />
+                <div aria-hidden className="brackets locking mx-auto h-28 w-44">
+                  <div className="relative h-full overflow-hidden rounded-md border border-line bg-panel"><div className="space-y-2 p-3"><i className="block h-2 w-1/2 rounded bg-line" /><i className="block h-9 rounded bg-soft" /><i className="block h-2 w-4/5 rounded bg-line" /></div><span className="scanline" /></div>
                 </div>
-                <p className="mt-5 text-base font-semibold">{progress && progress.n > 1 ? `Capturing ${progress.i} of ${progress.n}` : "Capturing"}</p>
+                <p className="mt-7 text-base font-semibold">{progress && progress.n > 1 ? `Capturing ${progress.i} of ${progress.n}` : "Capturing"}</p>
+                <ol aria-label="Capture stages" className="mt-3 flex justify-center gap-1.5 text-[11px]">
+                  {["Rendering", "Receiving", "Saving"].map((l, i) => <li key={l} aria-current={transfer.step === i ? "step" : undefined} className={`rounded-full border px-2.5 py-1 ${transfer.step === i ? "border-accent text-accent" : transfer.step > i ? "border-line text-fg" : "border-line text-muted"}`}>{transfer.step > i ? "✓ " : ""}{l}</li>)}
+                </ol>
+                {transfer.step === 1 && transfer.got > 0 && <p className="num mt-2 text-xs text-muted">{(transfer.got / 1048576).toFixed(2)}{transfer.total ? ` of ${(transfer.total / 1048576).toFixed(2)}` : ""} MB received</p>}
                 <p className="mt-1 truncate text-xs text-muted">{progress?.label}</p>
                 <p className="mt-1 text-xs tabular-nums text-muted">{elapsed}s elapsed{elapsed >= 20 ? ". Long pages can take a couple of minutes." : ""}</p>
                 {jobStates.length > 1 ? <>
@@ -402,7 +427,7 @@ export default function Studio() {
                 </div>
               </div></div>
             ) : status === "error" && error ? (
-              <div role="alert" className="grid min-h-[22rem] place-items-center p-8 text-center"><div className="max-w-sm">
+              <div role="alert" className="stage grid h-full min-h-[22rem] place-items-center overflow-auto p-8 text-center"><div className="max-w-sm">
                 <span className="mx-auto grid size-11 place-items-center rounded-full bg-red-500/10 text-red-500"><AlertTriangle className="size-5" /></span>
                 <p className="mt-4 text-sm font-medium">No screenshot was captured</p>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">{error.message}</p>
@@ -411,20 +436,21 @@ export default function Studio() {
               </div></div>
             ) : (
               <div className="stage grid h-full min-h-[20rem] place-items-center overflow-auto p-4 text-center sm:p-6"><div className="w-full max-w-xl">
-                <div aria-hidden className="mx-auto flex max-h-52 max-w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(100%, ${(13 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
-                  <div className="flex gap-1.5 border-b border-line p-2.5">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-accent/50" />)}</div>
-                  <div className="grid min-h-0 flex-1 place-items-center"><span className="font-mono text-xs text-muted">{s.width} × {s.height}</span></div>
+                <div aria-hidden className="brackets mx-auto grid max-h-56 max-w-[calc(100%-2rem)] place-items-center rounded-md border border-line bg-panel shadow-xl" style={{ aspectRatio: `${s.width || 1440} / ${s.height || 900}`, width: `min(calc(100% - 2rem), ${(14 * (s.width || 1440)) / (s.height || 900)}rem)` }}>
+                  <span className="num text-sm text-muted">{s.width} × {s.height}</span>
                 </div>
-                <p className="mt-4 text-base font-semibold">Your screenshot will appear here</p>
+                <p className="mt-7 text-lg font-semibold tracking-tight">Your screenshot will appear here</p>
                 <p className="mt-1.5 text-sm text-muted">Paste a public web address above and choose a size or drop an existing screenshot anywhere on the page to preview it.</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">{EXAMPLES.map((x) => <button key={x} className="h-9 rounded-full border border-line px-3.5 text-[13px] hover:bg-soft" onClick={() => { setBatch(false); set("url", x); }}>{x}</button>)}</div>
               </div></div>
             )}
           </div>
           {status === "done" && failures.length > 0 && (
-            <div role="status" className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px]"><p className="font-medium">Some captures didn't complete</p><ul className="mt-1 space-y-0.5 text-xs">{failures.map((f) => <li key={f}>{f}</li>)}</ul>{failedJobs.length > 0 && !loading && <button className={`${btnGhost} mt-2`} onClick={() => run(undefined, failedJobs)}>Retry failed ({failedJobs.length})</button>}</div>
+            <div role="status" className="max-h-32 overflow-auto border-t border-line bg-amber-500/10 px-3 py-2 text-[13px]"><p className="font-medium">Some captures didn't complete</p><ul className="mt-1 space-y-0.5 text-xs">{failures.map((f) => <li key={f}>{f}</li>)}</ul>{failedJobs.length > 0 && !loading && <button className={`${btnGhost} mt-2`} onClick={() => run(undefined, failedJobs)}>Retry failed ({failedJobs.length})</button>}</div>
           )}
         </section>
+      </div>
+
       </div>
 
       <History items={history} storageNote={storageNote} onOpen={open}

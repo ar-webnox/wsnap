@@ -48,6 +48,7 @@ export async function POST(req: Request) {
       headers: {
         "Content-Type": r.contentType,
         "Cache-Control": "no-store",
+        "X-Image-Bytes": String(bytes.length),
         "X-Image-Width": String(r.width),
         "X-Image-Height": String(r.height),
         "X-Capture-Ms": String(r.ms),
