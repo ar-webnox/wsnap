@@ -289,6 +289,13 @@ async function captureAttempt(o: CaptureOptions, t0: number, signal: AbortSignal
     const imgMs = Math.min(10_000, Math.max(0, left() - 18_000));
     if (timers) await within(waitForImages(page, imgMs), imgMs + 500);
     if (o.mode === "full" && o.fixed !== "keep") await adjustFixed(page, o.fixed);
+    if (o.waitForSelector) {
+      try { await page.waitForSelector(`css=${o.waitForSelector}`, { state: "visible", timeout: Math.max(1000, Math.min(15_000, left() - 25_000)) }); }
+      catch (e) {
+        if ((e as Error).name !== "TimeoutError") throw new CaptureError("INVALID_REQUEST", `"${o.waitForSelector}" isn't a valid CSS selector.`, 400);
+        notes.push(`Nothing visible matched "${o.waitForSelector}" in time, so the page was captured as it was.`);
+      }
+    }
     if (o.waitMs > 0) await page.waitForTimeout(Math.min(o.waitMs, Math.max(0, left() - 15_000)));
     await within(page.evaluate(() => (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready), 3000);
 
@@ -317,6 +324,17 @@ async function captureAttempt(o: CaptureOptions, t0: number, signal: AbortSignal
     if (!probe.visible) notes.push("The page rendered almost no visible content. It may need JavaScript that was blocked, require a sign-in or reject automated browsers.");
     if (o.colorScheme === "dark" && !probe.darkAware) notes.push("This site doesn't appear to define a dark theme, so Dark mode may have no effect. Sites that only offer a manual theme toggle can't be switched automatically.");
 
+    // Last step before the screenshot, so elements added while waiting are hidden too.
+    if (o.hideSelectors) {
+      const problems = await page.evaluate((lines) => lines.flatMap((sel) => {
+        try {
+          const found = document.querySelectorAll<HTMLElement>(sel);
+          found.forEach((el) => el.style.setProperty("display", "none", "important"));
+          return found.length ? [] : [`No element matched "${sel}".`];
+        } catch { return [`"${sel}" isn't a valid CSS selector, so it was skipped.`]; }
+      }), o.hideSelectors.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20));
+      notes.push(...problems);
+    }
     let image: Buffer | Raster;
     let width: number, height: number;
     let pageHeight: number | null = null;

@@ -153,3 +153,37 @@ test("very tall page: WebP stops at its format limit with a note; JPEG keeps the
     assert.equal(j.height, 20000); assert.equal((await sharp(j.buffer).metadata()).height, 20000);
   } finally { srv.close(); }
 });
+
+test("every emulation setting reaches the page: size, zoom, scale, touch, user-agent, color scheme", async () => {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    if (req.url.startsWith("/r?")) { seen.push({ ...Object.fromEntries(new URL(req.url, "http://x").searchParams), ua: req.headers["user-agent"] }); return res.end(); }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<meta name="viewport" content="width=device-width"><body>x<script>fetch("/r?w="+innerWidth+"&h="+innerHeight+"&d="+devicePixelRatio+"&t="+navigator.maxTouchPoints+"&s="+matchMedia("(prefers-color-scheme: dark)").matches)</script>`);
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${srv.address().port}/`;
+  const run = async (o) => { seen.length = 0; const r = await capture({ ...base0, mode: "viewport", waitMs: 500, url, ...o }); return { r, p: seen[0] }; };
+  try {
+    let { r, p } = await run({ device: "desktop", width: 1920, height: 1080, scale: 2, zoom: 125, colorScheme: "dark" });
+    assert.deepEqual([p.w, p.h, p.d, p.t, p.s, r.width, r.height], ["1536", "864", "2.5", "0", "true", 3840, 2160]);
+    ({ r, p } = await run({ device: "mobile", width: 390, height: 844, scale: 1, zoom: 100, colorScheme: "light" }));
+    assert.deepEqual([p.w, p.s, r.width, r.height], ["390", "false", 390, 844]); assert.ok(+p.t > 0 && /Android/.test(p.ua));
+    ({ p } = await run({ device: "tablet", width: 768, height: 1024 })); assert.match(p.ua, /iPad/);
+    ({ p } = await run({ device: "desktop", userAgent: "WSNAP-test-agent" })); assert.equal(p.ua, "WSNAP-test-agent");
+  } finally { srv.close(); }
+});
+
+test("wait for selector and hide selectors change what is captured and explain failures", async () => {
+  const srv = http.createServer((_, res) => { res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<body style="margin:0;background:#fff"><div id="ad" style="height:300px;background:#f00"></div><script>setTimeout(()=>document.body.insertAdjacentHTML("beforeend",'<div id="late" style="height:200px;background:#00f"></div>'),2500)</script>`); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${srv.address().port}/`;
+  const top = async (r) => [...(await sharp(r.buffer).raw().toBuffer()).subarray(0, 3)];
+  try {
+    const r = await capture({ ...base0, mode: "viewport", waitMs: 0, url, waitForSelector: "#late", hideSelectors: "#ad\n.nothing\n<<" });
+    assert.deepEqual(await top(r), [0, 0, 255]);
+    assert.ok(r.notes.some((n) => /No element matched ".nothing"/.test(n)) && r.notes.some((n) => /isn't a valid CSS selector/.test(n)));
+    await assert.rejects(() => capture({ ...base0, mode: "viewport", url, waitForSelector: ">>>" }), (e) => e.code === "INVALID_REQUEST");
+  } finally { srv.close(); }
+});

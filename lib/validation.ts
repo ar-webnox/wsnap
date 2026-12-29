@@ -36,17 +36,21 @@ export function parseOptions(body: unknown): { ok: true; value: CaptureOptions }
   const u = validateUrl(String(b.url ?? ""));
   if (!u.ok) return u;
   const ua = typeof b.userAgent === "string" ? b.userAgent.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 300) : "";
+  const text = (v: unknown, max: number, keepLines = false) =>
+    typeof v === "string" ? v.replace(keepLines ? /[\u0000-\u0009\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, "").slice(0, max) : "";
   return {
     ok: true,
     value: {
+      waitForSelector: text(b.waitForSelector, 200).trim() || undefined,
+      hideSelectors: text(b.hideSelectors, 600, true).trim() ? text(b.hideSelectors, 600, true) : undefined,
       url: u.url.href,
       mode: pick(b.mode, ["full", "viewport"], "full"),
       device: pick(b.device, ["desktop", "tablet", "mobile", "custom"], "desktop"),
-      width: num(b.width, LIMITS.minW, LIMITS.maxW, 1440),
-      height: num(b.height, LIMITS.minH, LIMITS.maxH, 900),
+      width: num(b.width, LIMITS.minW, LIMITS.maxW, 1920),
+      height: num(b.height, LIMITS.minH, LIMITS.maxH, 1080),
       scale: num(b.scale, 1, LIMITS.maxScale, 1),
       format: pick(b.format, ["png", "jpeg", "webp"], "png"),
-      quality: num(b.quality, 40, 100, 90),
+      quality: num(b.quality, 40, 100, 100),
       waitMs: num(b.waitMs, 0, LIMITS.maxWaitMs, 1000),
       waitUntil: pick(b.waitUntil, ["domcontentloaded", "load", "networkidle"], "load"),
       userAgent: ua || undefined,

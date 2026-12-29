@@ -99,14 +99,14 @@ test("parseOptions: new fields validated", () => {
 
 import * as P from "./profiles.ts";
 const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
-const FULL = { mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: false, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
+const FULL = { waitForSelector: "#app", hideSelectors: ".ad\n#chat", mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: false, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
 
 test("profiles: every setting survives save -> serialize -> load", () => {
   const made = P.createProfile([], "  4K   Website Capture ", FULL, ["mobile", "tablet", "mobile", "bogus"]);
   const store = memory(); assert.ok(P.saveProfiles(store, made.list));
   const [p] = P.loadProfiles(store).profiles;
   assert.equal(p.name, "4K Website Capture");
-  assert.deepEqual(p.settings, FULL); assert.deepEqual(p.extras, ["tablet", "mobile"]);
+  assert.deepEqual(p.settings, FULL); assert.deepEqual(p.extras, ["mobile:393x852", "tablet:820x1180"]);
   assert.ok(!("url" in p.settings) && !("systemScheme" in p.settings));
 });
 test("profiles: names are validated; duplicate, rename, overwrite, delete behave", () => {
@@ -127,7 +127,7 @@ test("profiles: outdated, invalid, corrupt and future data are handled safely", 
   const old = P.loadProfiles(memory({ [P.PROFILE_KEY]: JSON.stringify({ version: 1, profiles: [{ name: "Old", settings: { width: "x", zoom: 9999, colorScheme: "sepia", junk: 1 } }, { name: "", settings: {} }, null, { name: "NoSettings" }] }) }));
   assert.equal(old.profiles.length, 1);
   const s = old.profiles[0].settings;
-  assert.deepEqual([s.width, s.zoom, s.colorScheme, s.mode, s.fixed, "junk" in s], [1440, 300, "auto", "full", "keep", false]);
+  assert.deepEqual([s.width, s.zoom, s.colorScheme, s.mode, s.fixed, "junk" in s], [1920, 300, "auto", "full", "keep", false]);
   const bad = memory({ [P.PROFILE_KEY]: "{oops" }); const r = P.loadProfiles(bad);
   assert.equal(r.profiles.length, 0); assert.equal(bad.m.get(P.BACKUP_KEY), "{oops"); assert.match(r.note, /backup/);
   const future = memory({ [P.PROFILE_KEY]: '{"version":9,"profiles":[]}' }); const f = P.loadProfiles(future);
@@ -156,4 +156,28 @@ test("shortcuts: defaults are unique, allowed and clash-proof", async () => {
   assert.equal(o.theme, "d"); assert.equal(o.download, ""); assert.equal(o.reset, "");
   assert.equal(S.conflictOf(d, "theme", "d").id, "download");
   assert.equal(S.formatCombo("+"), "+");
+});
+
+test("sizes: built-ins are protected and library data is sanitized", async () => {
+  const S = await import("./sizes.ts");
+  assert.equal(S.BUILTIN.length, 12);
+  assert.throws(() => { "use strict"; S.BUILTIN[0].w = 1; });
+  for (const z of S.BUILTIN) assert.ok(S.validSize(z.w, z.h), z.name);
+  const lib = S.sanitizeLibrary({ custom: [{ id: "builtin:desktop:1x1", name: "x", w: 500, h: 500, group: "desktop" }, { id: "a", name: "Bad", w: 0, h: 5, group: "desktop" }, { id: "b", name: "Ok", w: 500, h: 500, group: "mobile" }], favorites: ["b"], hidden: ["b", S.BUILTIN[0].id] });
+  assert.deepEqual([lib.custom.map((c) => c.id), lib.hidden], [["b"], [S.BUILTIN[0].id]]);
+  assert.equal(S.sizesIn(lib, "mobile")[0].id, "b");
+  assert.equal(S.sizesIn(lib, "desktop").length, 4);
+});
+
+test("aspect ratios: locked sizes keep their shape inside the limits", async () => {
+  const S = await import("./sizes.ts");
+  assert.deepEqual(S.lockedSize(16, 9, "w", 1920), { width: 1920, height: 1080 });
+  assert.deepEqual(S.lockedSize(16, 9, "h", 720), { width: 1280, height: 720 });
+  for (const [a, b] of S.RATIOS) for (const v of [0, 1, 777, 99999]) for (const side of ["w", "h"]) {
+    const d = S.lockedSize(a, b, side, v);
+    assert.ok(S.validSize(d.width, d.height) && Math.abs(d.width * b / a - d.height) <= 1, `${a}:${b} ${side}=${v}`);
+  }
+  assert.equal(S.lockedSize(100, 1, "w", 1000), null);
+  assert.equal(S.lockedSize(0, 1, "w", 1000), null);
+  assert.equal(S.ratioLabel(1366, 768), "16:9");
 });

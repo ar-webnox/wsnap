@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Camera, Globe, Layers, Loader2, SlidersHorizontal, FileImage, Ban, Check, Monitor, RotateCcw, Smartphone, Tablet, Upload, X } from "lucide-react";
 import { LIMITS, ZOOM_PRESETS, type CaptureOptions, type Device } from "@/lib/types";
-import { EXTRA_SIZES, MAX_URLS, planJobs, sizeKey, type ExtraDevice } from "@/lib/jobs";
-import { PRESETS } from "@/lib/presets";
+import { MAX_URLS, normalizeExtra, planJobs, sizeKey, type ExtraDevice } from "@/lib/jobs";
+import { ratioLabel, sizesIn, type Size } from "@/lib/sizes";
+import { Dimensions, ExtraSizes, SizePresets, useSizeLibrary } from "./Sizing";
 import { validateUrl } from "@/lib/validation";
 import { makeThumb } from "@/lib/export";
 import * as store from "@/lib/history";
@@ -16,9 +17,13 @@ import { ProfileBar, useProfiles } from "./Profiles";
 import { fingerprint, sanitizeExtras, sanitizeSettings, type Profile } from "@/lib/profiles";
 
 type Settings = CaptureOptions;
+// Working settings last for the tab (reloads included); a new visit starts from the defaults.
+const ssGet = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } };
+const ssSet = (k: string, v: unknown) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
 const DEFAULTS: Settings = {
-  url: "", mode: "full", device: "desktop", width: 1440, height: 900, scale: 1, format: "png", quality: 90,
-  waitMs: 1000, waitUntil: "load", userAgent: "", lazyLoad: true, hideCookieBanners: true, transparent: false, fixed: "keep", colorScheme: "auto", zoom: 100,
+  url: "", mode: "full", device: "desktop", width: 1920, height: 1080, scale: 1, format: "png", quality: 100,
+  waitMs: 1000, waitUntil: "load", userAgent: "", waitForSelector: "", hideSelectors: "", lazyLoad: true, hideCookieBanners: false, transparent: false, fixed: "keep", colorScheme: "auto", zoom: 100,
 };
 const EXAMPLES = ["wikipedia.org", "github.com", "news.ycombinator.com"];
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
@@ -115,10 +120,10 @@ export default function Studio() {
   useEffect(() => {
     refresh();
     navigator.storage?.persist?.().catch(() => {});
-    const last = lsGet<unknown>("wsnap:last", null);
+    const last = ssGet<unknown>("wsnap:last", null);
     if (last) setS({ ...sanitizeSettings(last), url: "" });
-    setExtra(sanitizeExtras(lsGet<unknown>("wsnap:last-extras", [])));
-    setActiveId(lsGet<string | null>("wsnap:active-profile", null));
+    setExtra(sanitizeExtras(ssGet<unknown>("wsnap:last-extras", [])));
+    setActiveId(ssGet<string | null>("wsnap:active-profile", null));
     setRecent(lsGet("wsnap:recent", []));
     setHydrated(true);
   }, [refresh]);
@@ -127,9 +132,9 @@ export default function Studio() {
     addEventListener("wsnap:clear-history", clear);
     return () => removeEventListener("wsnap:clear-history", clear);
   }, [refresh]);
-  useEffect(() => { if (hydrated) lsSet("wsnap:last", { ...s, url: "" }); }, [s, hydrated]);
-  useEffect(() => { if (hydrated) lsSet("wsnap:last-extras", extra); }, [extra, hydrated]);
-  useEffect(() => { if (hydrated) lsSet("wsnap:active-profile", activeId); }, [activeId, hydrated]);
+  useEffect(() => { if (hydrated) ssSet("wsnap:last", { ...s, url: "" }); }, [s, hydrated]);
+  useEffect(() => { if (hydrated) ssSet("wsnap:last-extras", extra); }, [extra, hydrated]);
+  useEffect(() => { if (hydrated) ssSet("wsnap:active-profile", activeId); }, [activeId, hydrated]);
   useEffect(() => {
     if (status !== "loading") return;
     const t0 = Date.now();
@@ -230,17 +235,24 @@ export default function Studio() {
     return () => { removeEventListener("dragenter", enter); removeEventListener("dragleave", leave); removeEventListener("dragover", over); removeEventListener("drop", drop); };
   }, [importFile]);
 
-  const pickDevice = (d: Device) => d === "custom" ? set("device", "custom") : setS((x) => ({ ...x, device: d, width: PRESETS[d][0].w, height: PRESETS[d][0].h }));
+  const pickDevice = (d: Device) => {
+    const first = d === "custom" ? undefined : sizesIn(library.lib, d)[0];
+    setS((x) => ({ ...x, device: d, ...(first && { width: first.w, height: first.h }) }));
+  };
+  const pickSize = (p: Size) => setS((x) => ({ ...x, device: x.device === "custom" ? p.group : x.device, width: p.w, height: p.h }));
   const loading = status === "loading";
-  const presets = s.device === "custom" ? [] : PRESETS[s.device];
   const plan = useMemo(() => planJobs(s, batch ? batchText.split(/\r?\n/) : [s.url], extra), [s, batch, batchText, extra]);
   const nJobs = plan.count;
   const primaryKey = sizeKey(s);
   const isCustomZoom = customZoom || !(ZOOM_PRESETS as readonly number[]).includes(s.zoom);
   const full = s.mode === "full";
-  const extraActive = extra.filter((d) => sizeKey({ ...EXTRA_SIZES[d], device: d }) !== primaryKey);
-  const changed = [s.scale !== 1, s.zoom !== 100, s.colorScheme !== "auto", s.waitUntil !== "load", s.waitMs !== 1000, !!s.userAgent?.trim(), s.fixed !== "keep", !s.lazyLoad, !s.hideCookieBanners, s.transparent].filter(Boolean).length;
+  const extraActive = extra.map(normalizeExtra).filter((k): k is string => !!k).filter((k) => {
+    const [device, dims] = k.split(":"), [width, height] = dims.split("x").map(Number);
+    return sizeKey({ device: device as Device, width, height }) !== primaryKey;
+  });
+  const changed = [s.scale !== 1, s.zoom !== 100, s.colorScheme !== "auto", s.waitUntil !== "load", s.waitMs !== 1000, !!s.userAgent?.trim(), !!s.waitForSelector, !!s.hideSelectors, s.fixed !== "keep", !s.lazyLoad, s.hideCookieBanners, s.transparent].filter(Boolean).length;
   const { keys } = useBindings();
+  const library = useSizeLibrary();
   const [transfer, setTransfer] = useState<{ step: 0 | 1 | 2; got: number; total: number }>({ step: 0, got: 0, total: 0 });
   useShortcut("generate", () => runRef.current());
   useShortcut("cancel", () => abortRef.current?.abort());
@@ -284,7 +296,7 @@ export default function Studio() {
         <Layers className="size-3.5" />{batch ? "Back to single URL" : "Batch mode: capture several URLs"}
       </button>
       <p className={`num text-xs ${plan.tooMany ? "text-red-500" : "text-muted"}`} aria-live="polite" data-testid="summary">
-        {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.join(", ")} size{extraActive.length > 1 ? "s" : ""}</>}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
+        {plan.tooMany ?? <>{nJobs} screenshot{nJobs > 1 ? "s" : ""} · {describe(s)}{extraActive.length > 0 && <> · + {extraActive.map((k) => k.split(":")[0]).join(", ")} size{extraActive.length > 1 ? "s" : ""}</>} · {ratioLabel(s.width || 1, s.height || 1)}{activeProfile && <> · Profile: {activeProfile.name}{modified ? " (modified)" : ""}</>}</>}
       </p>
       </div>
       </div>
@@ -306,38 +318,11 @@ export default function Studio() {
             <Seg<Device> label="Device" value={s.device} onChange={pickDevice} options={[
               { v: "desktop", label: "Desktop", icon: <Monitor className="size-3.5" /> }, { v: "tablet", label: "Tablet", icon: <Tablet className="size-3.5" /> },
               { v: "mobile", label: "Mobile", icon: <Smartphone className="size-3.5" /> }, { v: "custom", label: "Custom" }]} />
-            {presets.length > 0 && (
-              <div className="mt-2.5 grid grid-cols-2 gap-2">
-                {presets.map((p) => {
-                  const on = p.w === s.width && p.h === s.height;
-                  return (
-                    <button key={p.label} type="button" aria-pressed={on} onClick={() => setS((x) => ({ ...x, width: p.w, height: p.h }))}
-                      className={`min-h-11 rounded-lg border px-2.5 py-1.5 text-left transition ${on ? "border-accent bg-accent/10" : "border-line hover:bg-soft"}`}>
-                      <span className="block truncate text-[13px] font-medium">{p.label}</span><span className="num block text-[11px] text-muted">{p.w} × {p.h}</span>
-                    </button>);
-                })}
-              </div>
-            )}
+            <SizePresets lib={library.lib} save={library.save} device={s.device} width={s.width} height={s.height} onPick={pickSize} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Width" hint="px"><input className={inputCls} type="number" inputMode="numeric" min={LIMITS.minW} max={LIMITS.maxW} value={s.width || ""} onChange={(e) => setS((x) => ({ ...x, width: Number(e.target.value), device: "custom" }))} /></Field>
-            <Field label="Height" hint="px"><input className={inputCls} type="number" inputMode="numeric" min={LIMITS.minH} max={LIMITS.maxH} value={s.height || ""} onChange={(e) => setS((x) => ({ ...x, height: Number(e.target.value), device: "custom" }))} /></Field>
-          </div>
-          <div>
-            <p className="mb-1.5 flex items-baseline justify-between text-[13px] font-medium">Additional sizes<span className="font-normal text-muted">{extraActive.length ? `+${extraActive.length} per URL` : "none"}</span></p>
-            <div className="grid grid-cols-3 gap-2">
-              {(Object.keys(EXTRA_SIZES) as ExtraDevice[]).map((d) => {
-                const z = EXTRA_SIZES[d];
-                const same = sizeKey({ ...z, device: d }) === primaryKey;
-                const on = extra.includes(d) && !same;
-                return <button key={d} type="button" aria-pressed={on} disabled={same}
-                  title={same ? "Same as your main capture size" : `${on ? "Remove the extra" : "Add an extra"} ${d} capture at ${z.width} × ${z.height}`}
-                  onClick={() => setExtra((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
-                  className={`flex min-h-11 flex-col items-center justify-center rounded-xl border text-[13px] capitalize transition disabled:opacity-40 ${on ? "border-accent bg-accent/10" : "border-line hover:bg-soft"}`}>{d}<span className="text-[11px] normal-case text-muted">{z.width}×{z.height}</span></button>;
-              })}
-            </div>
-            <p className="mt-1.5 text-xs text-muted">Each selected size adds one more screenshot per URL.</p>
-          </div>
+          <Dimensions width={s.width} height={s.height} full={full} onChange={(d) => setS((x) => ({ ...x, ...d }))} />
+          <ExtraSizes lib={library.lib} extra={extra} primaryKey={primaryKey} count={extraActive.length} onClear={() => setExtra([])}
+            onToggle={(k) => setExtra((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))} />
           <div>
             <p className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><FileImage className="size-3.5 text-muted" />Format</p>
             <Seg<Settings["format"]> label="Format" value={s.format} onChange={(v) => set("format", v)} options={[{ v: "png", label: "PNG" }, { v: "jpeg", label: "JPEG" }, { v: "webp", label: "WebP" }]} />
@@ -372,6 +357,7 @@ export default function Studio() {
               <Group title="Loading">
                 <Field label="Page load strategy"><select className={inputCls} value={s.waitUntil} onChange={(e) => set("waitUntil", e.target.value as Settings["waitUntil"])}>
                   <option value="domcontentloaded">DOM ready (fastest)</option><option value="load">Page loaded</option><option value="networkidle">Network idle (most complete)</option></select></Field>
+                <Field label="Wait for element" hint="CSS selector"><input className={`${inputCls} num`} value={s.waitForSelector ?? ""} maxLength={200} placeholder="#content, .chart" spellCheck={false} onChange={(e) => set("waitForSelector", e.target.value)} /></Field>
                 <Field label="Wait before capture" hint={s.waitMs === 0 ? "none" : `${(s.waitMs / 1000).toFixed(1)}s`}><input type="range" min={0} max={LIMITS.maxWaitMs} step={500} value={s.waitMs} onChange={(e) => set("waitMs", Number(e.target.value))} className="h-11 w-full accent-[var(--accent)]" /></Field>
                 <div className="divide-y divide-line">
                   <Toggle checked={s.lazyLoad} onChange={(v) => set("lazyLoad", v)} disabled={!full} label="Load lazy content" hint="Scrolls the page and waits for images"
@@ -379,6 +365,7 @@ export default function Studio() {
                 </div>
               </Group>
               <Group title="Page">
+                <Field label="Hide elements" hint="one selector per line"><textarea className={`${inputCls} num h-20 py-2`} value={s.hideSelectors ?? ""} maxLength={600} placeholder={".newsletter-popup\n#chat-widget"} spellCheck={false} onChange={(e) => set("hideSelectors", e.target.value)} /></Field>
                 <Field label="Sticky & fixed elements" title={full ? undefined : "Only applies to Full page captures. In Viewport mode fixed elements appear exactly where a visitor would see them."}>
                   <select className={inputCls} disabled={!full} value={s.fixed} onChange={(e) => set("fixed", e.target.value as Settings["fixed"])}>
                     <option value="keep">Keep as rendered</option><option value="static">Pin to page position</option><option value="hide">Hide them</option></select></Field>

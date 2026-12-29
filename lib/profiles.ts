@@ -1,7 +1,7 @@
 // Capture profiles: named, complete screenshot configurations kept in localStorage.
 // Pure module (storage is passed in), so every rule here is unit-tested.
 import { parseOptions } from "./validation";
-import { EXTRA_SIZES, type ExtraDevice } from "./jobs";
+import { MAX_JOBS, normalizeExtra, type ExtraDevice } from "./jobs";
 import type { CaptureOptions } from "./types";
 
 export type ProfileSettings = Omit<CaptureOptions, "url" | "systemScheme">;
@@ -21,11 +21,11 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export function sanitizeSettings(raw: unknown): ProfileSettings {
   const r = parseOptions({ ...(isObj(raw) ? raw : {}), url: "example.com" });
   const { url: _url, systemScheme: _scheme, ...rest } = (r as { ok: true; value: CaptureOptions }).value;
-  return { ...rest, userAgent: rest.userAgent ?? "" };
+  return { ...rest, userAgent: rest.userAgent ?? "", waitForSelector: rest.waitForSelector ?? "", hideSelectors: rest.hideSelectors ?? "" };
 }
 export function sanitizeExtras(raw: unknown): ExtraDevice[] {
   const list = Array.isArray(raw) ? raw : [];
-  return (Object.keys(EXTRA_SIZES) as ExtraDevice[]).filter((d) => list.includes(d));
+  return Array.from(new Set(list.map(normalizeExtra).filter((k): k is string => !!k))).sort().slice(0, MAX_JOBS);
 }
 export const cleanName = (raw: unknown) =>
   (typeof raw === "string" ? raw : "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME).trim();

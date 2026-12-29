@@ -8,7 +8,16 @@ export const EXTRA_SIZES = {
   tablet: { width: 820, height: 1180 },
   mobile: { width: 393, height: 852 },
 } as const;
-export type ExtraDevice = keyof typeof EXTRA_SIZES;
+/** "group:WIDTHxHEIGHT". Self-contained, so deleting a custom preset never breaks a saved profile. */
+export type ExtraDevice = string;
+export const extraKey = (group: string, w: number, h: number) => `${group}:${w}x${h}`;
+/** Accepts current keys and the earlier "desktop" / "tablet" / "mobile" values. */
+export function normalizeExtra(raw: unknown): ExtraDevice | null {
+  if (typeof raw !== "string") return null;
+  if (Object.hasOwn(EXTRA_SIZES, raw)) { const z = EXTRA_SIZES[raw as keyof typeof EXTRA_SIZES]; return extraKey(raw, z.width, z.height); }
+  const m = /^(desktop|tablet|mobile):(\d{3,4})x(\d{3,4})$/.exec(raw);
+  return m && +m[2] >= LIMITS.minW && +m[2] <= LIMITS.maxW && +m[3] >= LIMITS.minH && +m[3] <= LIMITS.maxH ? raw : null;
+}
 export const MAX_URLS = 5;
 export const MAX_JOBS = 10;
 
@@ -32,8 +41,11 @@ export function planJobs(cfg: CaptureOptions, rawUrls: string[], extras: readonl
   // The primary size always comes first; additional sizes are added only if they differ from it (or each other).
   const sizes = [primary];
   const seen = new Set([sizeKey(primary)]);
-  for (const d of new Set(extras)) {
-    const z = { device: d as Device, ...EXTRA_SIZES[d] };
+  for (const raw of extras) {
+    const key = normalizeExtra(raw);
+    if (!key) continue;
+    const [device, dims] = key.split(":"), [width, height] = dims.split("x").map(Number);
+    const z = { device: device as Device, width, height };
     if (!seen.has(sizeKey(z))) { seen.add(sizeKey(z)); sizes.push(z); }
   }
 

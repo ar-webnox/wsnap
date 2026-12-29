@@ -60,7 +60,11 @@ async function open({ viewport = { width: 1280, height: 900 }, scheme = "light",
     summary: page.locator('[data-testid=summary]'),
     url: (v) => page.locator('input[aria-label="Website URL"]').fill(v),
     radio: (n) => page.getByRole("radio", { name: n, exact: true }),
-    chip: (n) => page.getByRole("button", { name: new RegExp("^" + n, "i") }),
+    chip: (n) => { // toggles the first built-in size of a group under "Additional sizes"
+      const box = page.getByTestId("extra-sizes"), btn = box.getByRole("button", { name: new RegExp("^" + { tablet: "iPad Portrait", mobile: "Standard Android" }[n]) });
+      const show = () => box.evaluate((d) => (d.open = true));
+      return { click: async () => { await show(); await btn.click(); }, isDisabled: async () => { await show(); return btn.isDisabled(); } };
+    },
     adv: async () => { if (!(await page.locator("details:has(summary:has-text('Advanced options'))").evaluate((d) => d.open))) await page.locator("summary", { hasText: "Advanced options" }).click(); },
     zoom: (v) => page.locator("label", { hasText: "Browser zoom" }).locator("select").selectOption(String(v)),
     label: async () => (await page.locator('#studio button[type=submit]').innerText()).trim(),
@@ -92,7 +96,7 @@ test("count: one URL + one configuration is always 'Generate 1 screenshot'; sett
   await u.radio("Desktop").click(); assert.equal(await u.label(), "Generate 2 screenshots", "chip state is visible and counted consistently");
   // batch: duplicates / case variants collapse
   await u.chip("tablet").click(); await u.page.getByText("Batch mode").click();
-  await u.page.locator("textarea").fill("example.com\nEXAMPLE.com\nhttps://example.com/\nwikipedia.org");
+  await u.page.getByRole("textbox", { name: "Website URLs" }).fill("example.com\nEXAMPLE.com\nhttps://example.com/\nwikipedia.org");
   assert.equal(await u.label(), "Generate 2 screenshots");
   await u.chip("tablet").click(); assert.equal(await u.label(), "Generate 4 screenshots");
   noErrors(u); await u.ctx.close();
@@ -122,8 +126,8 @@ test("payload carries zoom, scale, viewport and color scheme as three independen
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(u.reqs.length, 2);
   const [a, b] = u.reqs;
-  assert.deepEqual([a.width, a.height, a.zoom, a.scale, a.colorScheme, a.mode, a.systemScheme], [1440, 900, 125, 2, "light", "viewport", "dark"]);
-  assert.deepEqual([b.width, b.height, b.device, b.zoom, b.scale, b.colorScheme], [393, 852, "mobile", 125, 2, "light"]);
+  assert.deepEqual([a.width, a.height, a.zoom, a.scale, a.colorScheme, a.mode, a.systemScheme], [1920, 1080, 125, 2, "light", "viewport", "dark"]);
+  assert.deepEqual([b.width, b.height, b.device, b.zoom, b.scale, b.colorScheme], [360, 800, "mobile", 125, 2, "light"]);
   noErrors(u); await u.ctx.close();
 });
 
@@ -176,7 +180,7 @@ test("history survives reload; last-used settings restored; rename + delete work
 
 test("batch with a failing URL: partial success is reported and Retry failed re-sends only the failed job", async () => {
   const u = await open({ failUrls: ["bad.example"] });
-  await u.page.getByText("Batch mode").click(); await u.page.locator("textarea").fill("good.example\nbad.example");
+  await u.page.getByText("Batch mode").click(); await u.page.getByRole("textbox", { name: "Website URLs" }).fill("good.example\nbad.example");
   await u.gen.click(); await u.page.getByText("Some captures didn't complete").waitFor();
   assert.equal(u.reqs.length, 2);
   await u.page.getByRole("button", { name: /Retry failed \(1\)/ }).click(); await u.page.waitForTimeout(600);
@@ -377,7 +381,7 @@ const prof = (u) => {
     label: () => trigger.getAttribute("aria-label"),
   };
 };
-const WANT = { mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: false, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
+const WANT = { mode: "viewport", device: "custom", width: 3840, height: 2160, scale: 2, format: "webp", quality: 77, waitMs: 2500, waitUntil: "networkidle", userAgent: "UA/1", lazyLoad: false, hideCookieBanners: true, transparent: true, fixed: "hide", colorScheme: "dark", zoom: 125 };
 async function configureEverything(u) {
   const { page } = u;
   // These two only apply to (and are only enabled in) Full page mode, so set them before switching to Viewport.
@@ -403,13 +407,13 @@ test("profiles: a saved profile restores EVERY setting and is what gets sent to 
   assert.match(await u.summary.innerText(), /Profile: 4K Website Capture$/);
   await u.page.getByRole("button", { name: "Reset" }).click();
   assert.match(await p.label(), /none selected/); assert.equal(await u.label(), "Generate 1 screenshot");
-  assert.deepEqual((await generate(u)).map((r) => [r.width, r.mode, r.zoom, r.colorScheme]), [[1440, "full", 100, "auto"]], "sensible defaults without a profile");
+  assert.deepEqual((await generate(u)).map((r) => [r.width, r.mode, r.zoom, r.colorScheme]), [[1920, "full", 100, "auto"]], "sensible defaults without a profile");
   await p.apply("4K Website Capture");
   assert.equal(await u.page.locator('input[aria-label="Website URL"]').inputValue(), "example.com", "URL is not part of a profile");
   assert.equal(await u.label(), "Generate 2 screenshots");
   const [main, extra] = await generate(u);
   assert.deepEqual(settingsOf(main), WANT);
-  assert.deepEqual([extra.width, extra.height, extra.device, extra.zoom, extra.colorScheme], [393, 852, "mobile", 125, "dark"]);
+  assert.deepEqual([extra.width, extra.height, extra.device, extra.zoom, extra.colorScheme], [360, 800, "mobile", 125, "dark"]);
   noErrors(u); await u.ctx.close();
 });
 
@@ -417,7 +421,7 @@ test("profiles: apply correctly to both Full Page and Viewport captures, switchi
   const u = await open(), p = prof(u); await u.url("example.com"); await u.adv();
   await u.page.getByRole("button", { name: /^Full HD/ }).click(); await p.save("Full HD Desktop"); await p.close();
   await u.radio("Viewport").click(); await u.radio("Mobile").click(); await u.radio("Dark").click(); await p.save("Mobile Preview"); await p.close();
-  for (const [name, expected] of [["Full HD Desktop", ["full", 1920, 1080, "auto"]], ["Mobile Preview", ["viewport", 430, 932, "dark"]], ["Full HD Desktop", ["full", 1920, 1080, "auto"]]]) {
+  for (const [name, expected] of [["Full HD Desktop", ["full", 1920, 1080, "auto"]], ["Mobile Preview", ["viewport", 360, 800, "dark"]], ["Full HD Desktop", ["full", 1920, 1080, "auto"]]]) {
     await p.apply(name); const [r] = await generate(u); assert.deepEqual([r.mode, r.width, r.height, r.colorScheme], expected, name);
   }
   noErrors(u); await u.ctx.close();
@@ -543,4 +547,47 @@ test("shortcuts: rebind, reject conflicts, turn off and persist", async () => {
   const before = await dark(); await page.locator("h1").click(); await page.keyboard.press("t");
   assert.equal(await dark(), before);
   await u.close?.();
+});
+
+test("defaults: a fresh visit starts at Full HD PNG; a reload keeps work; a new tab starts over", async () => {
+  const u = await open(); const { page } = u;
+  const state = async () => [await page.getByRole("spinbutton", { name: "Width" }).inputValue(), await page.getByRole("spinbutton", { name: "Height" }).inputValue(), await u.radio("Full page").isChecked().catch(() => null)];
+  assert.deepEqual((await state()).slice(0, 2), ["1920", "1080"]);
+  assert.match(await page.getByTestId("summary").innerText(), /1920×1080 · Full page · PNG · 16:9/);
+  await page.getByRole("button", { name: /^QHD/ }).click();
+  await page.reload(); await page.getByRole("spinbutton", { name: "Width" }).waitFor();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Width"]').value === "2560");
+  const other = await page.context().newPage(); await other.goto(page.url());
+  await other.waitForTimeout(500);
+  assert.equal(await other.getByRole("spinbutton", { name: "Width" }).inputValue(), "1920");
+});
+
+test("aspect ratio: locked edits follow, unlocked are independent, custom ratios and limits work", async () => {
+  const u = await open(); const { page } = u;
+  const w = page.getByRole("spinbutton", { name: "Width" }), h = page.getByRole("spinbutton", { name: "Height" });
+  const dims = async () => `${await w.inputValue()}x${await h.inputValue()}`;
+  const ratio = page.getByRole("combobox", { name: "Aspect ratio" }), lock = page.getByRole("button", { name: "Lock aspect ratio" });
+  await ratio.selectOption("4:3"); assert.equal(await dims(), "1920x1440");
+  await w.fill("1200"); await w.blur(); assert.equal(await dims(), "1200x900");
+  await h.fill("600"); await h.blur(); assert.equal(await dims(), "800x600");
+  await lock.click(); await w.fill("1000"); await w.blur(); assert.equal(await dims(), "1000x600");
+  await ratio.selectOption("custom"); await page.getByLabel("Ratio width").fill("2"); await page.getByLabel("Ratio height").fill("1"); await page.getByRole("button", { name: "Apply" }).click();
+  assert.equal(await dims(), "1000x500");
+  await w.fill("5"); await w.blur(); assert.equal(await dims(), "480x240");
+  await ratio.selectOption("9:16"); const [a, b] = (await dims()).split("x").map(Number); assert.ok(Math.abs(a * 16 / 9 - b) <= 1);
+  await lock.click(); await h.fill("0"); await h.blur(); assert.equal(await h.inputValue(), "240");
+});
+
+test("custom sizes: create, favorite, edit, delete, hide and restore built-ins, all persisted", async () => {
+  const u = await open(); const { page } = u;
+  const btn = (name) => page.getByRole("button", { name, exact: true });
+  await btn("Save this size").click(); await page.getByLabel("Size name").fill("Banner"); await page.getByLabel("Preset width").fill("1500"); await page.getByLabel("Preset height").fill("500"); await btn("Save size").click();
+  assert.equal(await page.getByRole("spinbutton", { name: "Width" }).inputValue(), "1500");
+  await btn("Manage sizes").click(); await btn("Favorite Banner").click(); await btn("Edit Banner").click(); await page.getByLabel("Size name").fill("Hero banner"); await btn("Save size").click();
+  await btn("Hide QHD").click(); assert.equal(await page.getByRole("button", { name: /^Delete (Full HD|QHD)/ }).count(), 0, "built-ins can't be deleted");
+  await page.reload(); await page.getByRole("button", { name: /Hero banner/ }).first().waitFor();
+  assert.equal(await page.getByRole("button", { name: /^QHD 2560/ }).count(), 0);
+  await btn("Manage sizes").click(); await btn("Restore built-in presets").click(); await btn("Delete Hero banner").click(); await btn("Done").click();
+  assert.equal(await page.getByRole("button", { name: /Hero banner/ }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^QHD/ }).count(), 1);
 });

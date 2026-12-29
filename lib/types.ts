@@ -19,6 +19,10 @@ export interface CaptureOptions {
   userAgent?: string;
   lazyLoad: boolean;
   hideCookieBanners: boolean;
+  /** CSS selector to wait for before capturing. */
+  waitForSelector?: string;
+  /** CSS selectors to hide, one per line. */
+  hideSelectors?: string;
   transparent: boolean;
   fixed: FixedMode;
   colorScheme: ColorScheme;
