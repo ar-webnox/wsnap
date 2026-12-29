@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import sharp from "sharp";
-import { capture, CaptureError, discardBrowser } from "./capture.ts";
+import { capture, mapError, CaptureError, discardBrowser } from "./capture.ts";
 import { ZOOM_PRESETS } from "./types.ts";
 
 const pages = {
@@ -115,7 +115,7 @@ test("serverless Chromium: consecutive captures all succeed", { skip: process.pl
       const r = await capture({ ...base0, mode: i % 2 ? "full" : "viewport", url: `http://127.0.0.1:${srv.address().port}/` });
       assert.equal(r.width, 800);
     }
-  } finally { process.env = saved; srv.close(); }
+  } finally { restoreEnv(saved); srv.close(); }
 });
 
 // Each 100px band encodes its own index in its colour, so a gap, repeat or shift anywhere is detectable.
@@ -139,7 +139,7 @@ for (const [label, env, opts] of [
       assert.deepEqual([data[at], data[at + 1]], [i % 256, Math.floor(i / 256) * 40], `band ${i}`);
     }
     for (let y = 100; y < r.height; y += 97) assert.notEqual(data[(y * info.width + 10) * info.channels + 2], 255, `fixed header repeated at ${y}`);
-  } finally { process.env = saved; srv.close(); }
+  } finally { restoreEnv(saved); srv.close(); }
 });
 
 test("very tall page: WebP stops at its format limit with a note; JPEG keeps the full height", async () => {
@@ -187,3 +187,36 @@ test("wait for selector and hide selectors change what is captured and explain f
     await assert.rejects(() => capture({ ...base0, mode: "viewport", url, waitForSelector: ">>>" }), (e) => e.code === "INVALID_REQUEST");
   } finally { srv.close(); }
 });
+
+test("leftovers from a frozen capture are cleared, so the next capture has room", { skip: process.platform !== "linux" || process.arch !== "x64" }, async () => {
+  const { mkdirSync, writeFileSync, existsSync, mkdtempSync, rmSync, copyFileSync } = await import("node:fs");
+  const { spawn } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { killStrays, sweepTmp } = await import("./resources.ts");
+  const saved = { ...process.env };
+  const dir = mkdtempSync(`${tmpdir()}/sweeptest-`);
+  process.env.TMPDIR = dir;
+  try {
+    for (const n of ["playwright_chromiumdev_profile-x", "wsnap-y", ".org.chromium.Chromium.z"]) { mkdirSync(`${dir}/${n}`); writeFileSync(`${dir}/${n}/junk`, "x".repeat(1000)); }
+    writeFileSync(`${dir}/keep.txt`, "x");
+    copyFileSync("/bin/sleep", `${dir}/chromium`); const { chmodSync } = await import("node:fs"); chmodSync(`${dir}/chromium`, 0o755);
+    const orphan = spawn(`${dir}/chromium`, ["60"]);
+    const exited = new Promise((r) => orphan.on("exit", r));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(killStrays(), 1); await exited;
+    assert.equal(sweepTmp(), 3);
+    assert.ok(existsSync(`${dir}/keep.txt`) && existsSync(`${dir}/chromium`), "unrelated files and the browser itself stay");
+  } finally { restoreEnv(saved); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("resource errors are reported as such, not as an unreachable website", () => {
+  const e = mapError(new Error("page.goto: net::ERR_INSUFFICIENT_RESOURCES at https://example.com/"));
+  assert.equal(e.code, "RESOURCES");
+  assert.equal(mapError(new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at x")).code !== "RESOURCES", true);
+});
+
+// Edit process.env in place: replacing the object would detach it from os.tmpdir() for later tests.
+function restoreEnv(saved) {
+  for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+  Object.assign(process.env, saved);
+}

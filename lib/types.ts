@@ -34,7 +34,7 @@ export interface CaptureOptions {
 
 export type ErrorCode =
   | "INVALID_URL" | "INVALID_REQUEST" | "BLOCKED" | "DNS" | "UNREACHABLE" | "TLS"
-  | "TIMEOUT" | "BROWSER" | "MEMORY" | "CHALLENGE" | "AUTH" | "HTTP"
+  | "TIMEOUT" | "BROWSER" | "MEMORY" | "RESOURCES" | "CHALLENGE" | "AUTH" | "HTTP"
   | "UNSUPPORTED" | "TOO_LARGE" | "BUSY" | "NETWORK" | "UNKNOWN";
 
 export const LIMITS = {

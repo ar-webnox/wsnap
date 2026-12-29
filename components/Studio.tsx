@@ -61,7 +61,9 @@ async function readImage(res: Response, onBytes: OnBytes): Promise<Blob> {
 async function captureOne(payload: Settings, signal: AbortSignal, onBytes: OnBytes, attempt = 0): Promise<Awaited<ReturnType<typeof captureOnce>>> {
   try { return await captureOnce(payload, signal, onBytes); }
   catch (e) {
-    if ((e as Err)?.code === "BUSY" && attempt < 4) { await sleep(2500, signal); return captureOne(payload, signal, onBytes, attempt + 1); }
+    // Exponential backoff with a hard cap. A later request can also land on a healthier server instance.
+    const code = (e as Err)?.code;
+    if ((code === "BUSY" && attempt < 4) || (code === "RESOURCES" && attempt < 1)) { await sleep(2000 * 2 ** attempt, signal); return captureOne(payload, signal, onBytes, attempt + 1); }
     throw e;
   }
 }
@@ -74,7 +76,8 @@ async function captureOnce(payload: Settings, signal: AbortSignal, onBytes: OnBy
     if (j?.error) throw j.error;
     throw { code: "TIMEOUT", message: res.status === 504 || res.status === 502
       ? "The server stopped waiting for this page (free-tier time limit). Try viewport mode or 'DOM ready' wait mode."
-      : `The server couldn't complete the capture (HTTP ${res.status}). Check the function logs for details.` } satisfies Err;
+      : res.status === 504 ? "The capture exceeded the server's time limit. Try Viewport mode or a lighter page."
+      : `The capture server stopped unexpectedly (HTTP ${res.status}), usually from running out of memory or time. Try Viewport mode or a lower scale.` } satisfies Err;
   }
   const blob = await readImage(res, onBytes);
   const width = Number(res.headers.get("X-Image-Width")), height = Number(res.headers.get("X-Image-Height"));
@@ -400,7 +403,7 @@ export default function Studio() {
                   </div>
                   <ul className="mt-3 space-y-1.5 text-left text-xs">{jobStates.map((j, i) => <li key={i} className="flex items-center gap-2">
                     <span aria-hidden className={`size-2 shrink-0 rounded-full ${j.st === "ok" ? "bg-emerald-500" : j.st === "fail" ? "bg-red-500" : j.st === "run" ? "animate-pulse bg-accent" : "bg-line"}`} />
-                    <span className="min-w-0 flex-1 truncate">{j.label}</span><span className="text-muted">{{ ok: "Done", fail: "Failed", run: "Capturing", wait: "Waiting" }[j.st]}</span></li>)}</ul>
+                    <span className="min-w-0 flex-1 truncate">{j.label}</span><span className="text-muted">{{ ok: "Completed", fail: "Failed", run: "Capturing", wait: "Waiting" }[j.st]}</span></li>)}</ul>
                 </> : <div className="mx-auto mt-4 h-1 w-48 overflow-hidden rounded-full bg-line"><div className="sweep h-full w-1/4 rounded-full bg-accent" /></div>}
               </div></div>
             ) : status === "cancelled" ? (
